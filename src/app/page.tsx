@@ -1,17 +1,31 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { Utensils, ChefHat, UserCheck, LayoutDashboard, QrCode, ArrowRight, Sparkles } from "lucide-react";
+import { Utensils, ChefHat, UserCheck, LayoutDashboard, QrCode, ArrowRight, Sparkles, KeyRound } from "lucide-react";
 import { MOCK_TABLES, MOCK_RESTAURANT } from "@/lib/mockData";
+import { StaffPinModal } from "@/components/auth/StaffPinModal";
 
 export default function Home() {
+  const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
+
   return (
     <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white p-4 sm:p-8 flex flex-col justify-between">
       {/* Header */}
       <div className="max-w-5xl mx-auto w-full pt-6 text-center space-y-3">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-orange-500/20 text-orange-400 text-xs font-semibold uppercase tracking-wider border border-orange-500/30">
-          <Sparkles className="w-3.5 h-3.5" />
-          Frontend Developer Hub
+        <div className="flex items-center justify-center gap-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-orange-500/20 text-orange-400 text-xs font-semibold uppercase tracking-wider border border-orange-500/30">
+            <Sparkles className="w-3.5 h-3.5" />
+            Frontend Developer Hub
+          </div>
+
+          <button
+            onClick={() => setIsStaffModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700 transition-colors"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-orange-400" />
+            <span>Staff Terminal PIN</span>
+          </button>
         </div>
         <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-orange-400 bg-clip-text text-transparent">
           {MOCK_RESTAURANT.name}
@@ -124,6 +138,12 @@ export default function Home() {
       <div className="max-w-5xl mx-auto w-full text-center text-xs text-slate-500 pb-2">
         HEMA Platform • Built with Next.js 14, Tailwind CSS & Supabase • Designed for 2-Developer High Velocity
       </div>
+
+      {/* Staff PIN Terminal Modal */}
+      <StaffPinModal
+        isOpen={isStaffModalOpen}
+        onClose={() => setIsStaffModalOpen(false)}
+      />
     </main>
   );
 }
