@@ -3,14 +3,17 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ChefHat, Bell, Volume2, PlusCircle, ArrowLeft, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
-import { OrderTicketCard, KitchenTicket, KitchenOrderItem } from "@/components/kitchen/OrderTicketCard";
+import { OrderTicketCard, KitchenTicket } from "@/components/kitchen/OrderTicketCard";
 import { soundPlayer } from "@/lib/sound";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 
 export default function KitchenDisplayPage() {
   // Live digital clock
   const [currentTime, setCurrentTime] = useState<string>("");
   const [audioEnabled, setAudioEnabled] = useState<boolean>(false);
   const [filter, setFilter] = useState<"ALL" | "COOKING" | "READY">("ALL");
+
+  const { orders, updateItemStatus, markTicketReady, placeOrder, initBroadcastSync } = useRestaurantStore();
 
   useEffect(() => {
     const updateTime = () => {
@@ -21,42 +24,11 @@ export default function KitchenDisplayPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // Initial tickets matching the video demonstration
-  const [tickets, setTickets] = useState<KitchenTicket[]>([
-    {
-      id: "ticket-102",
-      orderToken: "K-102",
-      tableNumber: 2,
-      placedAt: new Date(Date.now() - 4 * 60 * 1000), // 4 mins ago
-      overallStatus: "COOKING",
-      items: [
-        { id: "it-1", name: "Butter Chicken", quantity: 1, status: "COOKING", notes: "Extra spicy" },
-        { id: "it-2", name: "Butter Naan", quantity: 2, status: "COOKING" },
-      ],
-    },
-    {
-      id: "ticket-099",
-      orderToken: "K-099",
-      tableNumber: 5,
-      placedAt: new Date(Date.now() - 9 * 60 * 1000), // 9 mins ago
-      overallStatus: "COOKING",
-      items: [
-        { id: "it-3", name: "Paneer Tikka", quantity: 1, status: "READY" },
-        { id: "it-4", name: "Chicken Hakka Noodles", quantity: 1, status: "COOKING" },
-      ],
-    },
-    {
-      id: "ticket-100",
-      orderToken: "K-100",
-      tableNumber: 3,
-      placedAt: new Date(Date.now() - 14 * 60 * 1000), // 14 mins ago
-      overallStatus: "READY",
-      items: [
-        { id: "it-5", name: "Hara Bhara Kebab", quantity: 1, status: "READY" },
-        { id: "it-6", name: "Veg Fried Rice", quantity: 1, status: "READY" },
-      ],
-    },
-  ]);
+  // Listen for real-time order events from other tabs
+  useEffect(() => {
+    const cleanup = initBroadcastSync();
+    return () => cleanup();
+  }, [initBroadcastSync]);
 
   // Test / Enable Sound
   const handleEnableSound = () => {
@@ -64,76 +36,56 @@ export default function KitchenDisplayPage() {
     setAudioEnabled(true);
   };
 
-  // Update item status
-  const handleUpdateItemStatus = (
-    ticketId: string,
-    itemId: string,
-    newStatus: "COOKING" | "READY"
-  ) => {
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id !== ticketId) return t;
-        const updatedItems = t.items.map((it) =>
-          it.id === itemId ? { ...it, status: newStatus } : it
-        );
-        const allReady = updatedItems.every((it) => it.status === "READY");
-        return {
-          ...t,
-          items: updatedItems,
-          overallStatus: allReady ? "READY" : "COOKING",
-        };
-      })
-    );
-  };
-
-  // Mark all items ready
-  const handleMarkTicketReady = (ticketId: string) => {
-    soundPlayer.playChime();
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id !== ticketId) return t;
-        return {
-          ...t,
-          overallStatus: "READY",
-          items: t.items.map((it) => ({ ...it, status: "READY" as const })),
-        };
-      })
-    );
-  };
-
-  // Void/Remove ticket
+  // Void/Remove ticket locally
+  const [hiddenTicketIds, setHiddenTicketIds] = useState<string[]>([]);
   const handleVoidTicket = (ticketId: string) => {
-    setTickets((prev) => prev.filter((t) => t.id !== ticketId));
+    setHiddenTicketIds((prev) => [...prev, ticketId]);
   };
 
   // Simulate new incoming live order from customer
   const handleSimulateNewOrder = () => {
-    soundPlayer.playChime();
-    const nextNum = 103 + tickets.length;
     const randomTables = [1, 4, 6, 7, 8, 9, 10];
     const chosenTable = randomTables[Math.floor(Math.random() * randomTables.length)];
 
-    const newTicket: KitchenTicket = {
-      id: `ticket-${nextNum}`,
-      orderToken: `K-${nextNum}`,
-      tableNumber: chosenTable,
-      placedAt: new Date(),
-      overallStatus: "NEW",
-      items: [
-        { id: `it-sim-1-${Date.now()}`, name: "Paneer Butter Masala", quantity: 1, status: "NEW" },
-        { id: `it-sim-2-${Date.now()}`, name: "Garlic Naan", quantity: 2, status: "NEW", notes: "Crispy" },
-      ],
-    };
-
-    setTickets((prev) => [newTicket, ...prev]);
+    placeOrder(chosenTable, [
+      {
+        item: {
+          id: `item-sim-${Date.now()}`,
+          categoryId: "cat-main-indian",
+          name: "Paneer Butter Masala",
+          description: "Fresh paneer gravy",
+          pricePaise: 28000,
+          taxPercent: 5,
+          isVeg: true,
+          isAvailable: true,
+        },
+        quantity: 1,
+      },
+      {
+        item: {
+          id: `item-sim-2-${Date.now()}`,
+          categoryId: "cat-breads",
+          name: "Garlic Naan",
+          description: "Crispy tandoori flatbread",
+          pricePaise: 5000,
+          taxPercent: 5,
+          isVeg: true,
+          isAvailable: true,
+        },
+        quantity: 2,
+        notes: "Extra crispy",
+      },
+    ]);
   };
 
   // Filtered tickets
-  const filteredTickets = tickets.filter((t) => {
-    if (filter === "COOKING") return t.overallStatus !== "READY";
-    if (filter === "READY") return t.overallStatus === "READY";
-    return true;
-  });
+  const filteredTickets = orders
+    .filter((t) => !hiddenTicketIds.includes(t.id))
+    .filter((t) => {
+      if (filter === "COOKING") return t.overallStatus !== "READY";
+      if (filter === "READY") return t.overallStatus === "READY";
+      return true;
+    });
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col">
@@ -171,7 +123,7 @@ export default function KitchenDisplayPage() {
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            All ({tickets.length})
+            All ({orders.length})
           </button>
           <button
             onClick={() => setFilter("COOKING")}
@@ -181,7 +133,7 @@ export default function KitchenDisplayPage() {
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            Cooking ({tickets.filter((t) => t.overallStatus !== "READY").length})
+            Cooking ({orders.filter((t) => t.overallStatus !== "READY").length})
           </button>
           <button
             onClick={() => setFilter("READY")}
@@ -191,7 +143,7 @@ export default function KitchenDisplayPage() {
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            Ready ({tickets.filter((t) => t.overallStatus === "READY").length})
+            Ready ({orders.filter((t) => t.overallStatus === "READY").length})
           </button>
         </div>
 
@@ -242,8 +194,8 @@ export default function KitchenDisplayPage() {
               <OrderTicketCard
                 key={ticket.id}
                 ticket={ticket}
-                onUpdateItemStatus={handleUpdateItemStatus}
-                onMarkTicketReady={handleMarkTicketReady}
+                onUpdateItemStatus={updateItemStatus}
+                onMarkTicketReady={markTicketReady}
                 onVoidTicket={handleVoidTicket}
               />
             ))}

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { X, Bell, Droplets, Utensils, Receipt, CheckCircle2 } from "lucide-react";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 
 interface CallWaiterModalProps {
   isOpen: boolean;
@@ -14,19 +15,21 @@ export function CallWaiterModal({ isOpen, onClose, tableNumber }: CallWaiterModa
 
   if (!isOpen) return null;
 
-  const handleRequest = (label: string) => {
+  const handleRequest = (label: string, type: "WATER" | "WAITER" | "BILL" | "CUTLERY") => {
+    // Dispatch to shared restaurant store
+    useRestaurantStore.getState().createServiceAlert(tableNumber, type);
     setSentMessage(label);
     setTimeout(() => {
       setSentMessage(null);
       onClose();
-    }, 2000);
+    }, 1500);
   };
 
-  const options = [
-    { id: "water", label: "Request Fresh Water", icon: Droplets, color: "text-blue-500 bg-blue-50" },
-    { id: "waiter", label: "Call Waiter to Table", icon: Bell, color: "text-amber-500 bg-amber-50" },
-    { id: "cutlery", label: "Get Cutlery / Napkins", icon: Utensils, color: "text-emerald-500 bg-emerald-50" },
-    { id: "bill", label: "Request Final Bill", icon: Receipt, color: "text-purple-500 bg-purple-50" },
+  const options: { id: "water" | "waiter" | "cutlery" | "bill"; type: "WATER" | "WAITER" | "BILL" | "CUTLERY"; label: string; icon: typeof Droplets; color: string }[] = [
+    { id: "water", type: "WATER", label: "Request Fresh Water", icon: Droplets, color: "text-blue-500 bg-blue-50" },
+    { id: "waiter", type: "WAITER", label: "Call Waiter to Table", icon: Bell, color: "text-amber-500 bg-amber-50" },
+    { id: "cutlery", type: "CUTLERY", label: "Get Cutlery / Napkins", icon: Utensils, color: "text-emerald-500 bg-emerald-50" },
+    { id: "bill", type: "BILL", label: "Request Final Bill", icon: Receipt, color: "text-purple-500 bg-purple-50" },
   ];
 
   return (
@@ -63,7 +66,7 @@ export function CallWaiterModal({ isOpen, onClose, tableNumber }: CallWaiterModa
                 return (
                   <button
                     key={opt.id}
-                    onClick={() => handleRequest(opt.label)}
+                    onClick={() => handleRequest(opt.label, opt.type)}
                     className="w-full p-3.5 rounded-2xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 flex items-center gap-3.5 transition-all active:scale-98 text-left group"
                   >
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${opt.color}`}>

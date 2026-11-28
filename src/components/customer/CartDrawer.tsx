@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Info } from "lucide-react";
 import { useCartStore } from "@/store/useCartStore";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 import { formatRupee } from "@/lib/money";
 import { FoodVegBadge } from "./FoodVegBadge";
 
@@ -31,14 +32,16 @@ export function CartDrawer({ isOpen, onClose, tableToken, tableNumber }: CartDra
     if (items.length === 0) return;
     setIsPlacing(true);
 
-    // Simulate instant order submission
+    // Place order in shared restaurant store (real-time broadcast to KDS & Waiter)
+    const token = useRestaurantStore.getState().placeOrder(tableNumber, items);
+
     setTimeout(() => {
       setIsPlacing(false);
       clearCart();
       onClose();
       // Navigate to Live Order Status Tracker
-      router.push(`/table/${tableToken}/status`);
-    }, 700);
+      router.push(`/table/${tableToken}/status?order=${token}`);
+    }, 500);
   };
 
   return (

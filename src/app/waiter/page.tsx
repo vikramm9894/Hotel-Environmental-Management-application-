@@ -1,51 +1,37 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { UserCheck, Bell, CheckCircle2, ArrowLeft, RefreshCw, Sparkles, Droplets, Receipt, Utensils, AlertCircle } from "lucide-react";
-import { MOCK_TABLES, TableInfo } from "@/lib/mockData";
+import { TableInfo } from "@/lib/mockData";
 import { soundPlayer } from "@/lib/sound";
-
-interface ServiceAlert {
-  id: string;
-  tableNumber: number;
-  type: "WATER" | "WAITER" | "BILL" | "CUTLERY";
-  time: string;
-}
+import { useRestaurantStore, ServiceAlert } from "@/store/useRestaurantStore";
 
 export default function WaiterFloorPage() {
-  const [tables, setTables] = useState<TableInfo[]>(MOCK_TABLES);
+  const { tables, serviceAlerts, markTableServed, markTableFree, resolveServiceAlert, initBroadcastSync } = useRestaurantStore();
   const [selectedTable, setSelectedTable] = useState<TableInfo | null>(null);
 
-  // Active mock waiter alerts
-  const [alerts, setAlerts] = useState<ServiceAlert[]>([
-    { id: "alt-1", tableNumber: 2, type: "WAITER", time: "2m ago" },
-    { id: "alt-2", tableNumber: 7, type: "BILL", time: "5m ago" },
-    { id: "alt-3", tableNumber: 5, type: "WATER", time: "1m ago" },
-  ]);
+  // Sync real-time updates across open tabs
+  useEffect(() => {
+    const cleanup = initBroadcastSync();
+    return () => cleanup();
+  }, [initBroadcastSync]);
 
   // Mark a ready table as served
-  const handleMarkServed = (tableId: string) => {
-    soundPlayer.playChime();
-    setTables((prev) =>
-      prev.map((t) => (t.id === tableId ? { ...t, status: "DINING" } : t))
-    );
+  const handleMarkServed = (tableNumber: number) => {
+    markTableServed(tableNumber);
     setSelectedTable(null);
   };
 
   // Mark table as clean/free
-  const handleMarkFree = (tableId: string) => {
-    setTables((prev) =>
-      prev.map((t) =>
-        t.id === tableId ? { ...t, status: "FREE", guestCount: 0, activeOrderCount: 0 } : t
-      )
-    );
+  const handleMarkFree = (tableNumber: number) => {
+    markTableFree(tableNumber);
     setSelectedTable(null);
   };
 
   // Resolve a service request
   const handleResolveAlert = (alertId: string) => {
-    setAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    resolveServiceAlert(alertId);
   };
 
   // Status counters
@@ -81,7 +67,7 @@ export default function WaiterFloorPage() {
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 border border-rose-200 flex items-center gap-1">
               <Bell className="w-3.5 h-3.5" />
-              <span>{alerts.length} calls</span>
+              <span>{serviceAlerts.length} calls</span>
             </span>
           </div>
         </div>
@@ -130,13 +116,13 @@ export default function WaiterFloorPage() {
         )}
 
         {/* Live Service Requests Feed */}
-        {alerts.length > 0 && (
+        {serviceAlerts.length > 0 && (
           <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-2.5">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-              Active Guest Calls ({alerts.length})
+              Active Guest Calls ({serviceAlerts.length})
             </h3>
             <div className="space-y-2">
-              {alerts.map((alt) => (
+              {serviceAlerts.map((alt) => (
                 <div
                   key={alt.id}
                   className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs"
@@ -262,7 +248,7 @@ export default function WaiterFloorPage() {
                 </div>
 
                 <button
-                  onClick={() => handleMarkServed(selectedTable.id)}
+                  onClick={() => handleMarkServed(selectedTable.tableNumber)}
                   className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
@@ -275,13 +261,13 @@ export default function WaiterFloorPage() {
             {selectedTable.status !== "READY" && selectedTable.status !== "FREE" && (
               <div className="space-y-2">
                 <button
-                  onClick={() => handleMarkServed(selectedTable.id)}
+                  onClick={() => handleMarkServed(selectedTable.tableNumber)}
                   className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl"
                 >
                   Add Items / Modify Table
                 </button>
                 <button
-                  onClick={() => handleMarkFree(selectedTable.id)}
+                  onClick={() => handleMarkFree(selectedTable.tableNumber)}
                   className="w-full py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl"
                 >
                   Mark Table Empty & Clean

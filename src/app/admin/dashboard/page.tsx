@@ -1,35 +1,40 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { LayoutDashboard, TrendingUp, Users, CheckCircle2, QrCode, ArrowLeft, DollarSign, Wallet, CreditCard, Banknote, Printer } from "lucide-react";
 import { MOCK_RESTAURANT, MOCK_TABLES } from "@/lib/mockData";
 import { formatRupee } from "@/lib/money";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 
 export default function ManagerDashboardPage() {
   const [activeTab, setActiveTab] = useState<"OVERVIEW" | "QR_CODES">("OVERVIEW");
+  const { tables, settledBills, initBroadcastSync } = useRestaurantStore();
 
-  // Metrics matching video demonstration
-  const grossRevenuePaise = 1249100; // ₹12,491.00
-  const billsSettledCount = 18;
-  const activeTablesCount = 4;
-  const totalTables = 10;
+  useEffect(() => {
+    const cleanup = initBroadcastSync();
+    return () => cleanup();
+  }, [initBroadcastSync]);
 
-  // Payment breakdown
+  // Dynamic live metrics
+  const grossRevenuePaise = settledBills.reduce((acc, b) => acc + b.totalPaise, 0);
+  const billsSettledCount = settledBills.length;
+  const activeTablesCount = tables.filter((t) => t.status !== "FREE").length;
+  const totalTables = tables.length;
+
+  // Dynamic payment breakdown
+  const cashTotal = settledBills.filter((b) => b.paymentMethod === "CASH").reduce((a, b) => a + b.totalPaise, 0);
+  const onlineTotal = settledBills.filter((b) => b.paymentMethod === "ONLINE").reduce((a, b) => a + b.totalPaise, 0);
+  const upiTotal = settledBills.filter((b) => b.paymentMethod === "UPI_QR").reduce((a, b) => a + b.totalPaise, 0);
+
   const paymentBreakdown = [
-    { method: "CASH", label: "Cash", amountPaise: 354900, txCount: 6, icon: Banknote, color: "text-emerald-500 bg-emerald-50" },
-    { method: "ONLINE", label: "Online Gateway", amountPaise: 557600, txCount: 8, icon: CreditCard, color: "text-blue-500 bg-blue-50" },
-    { method: "UPI_QR", label: "UPI QR", amountPaise: 336600, txCount: 4, icon: Wallet, color: "text-purple-500 bg-purple-50" },
+    { method: "CASH", label: "Cash", amountPaise: cashTotal, txCount: settledBills.filter((b) => b.paymentMethod === "CASH").length, icon: Banknote, color: "text-emerald-500 bg-emerald-50" },
+    { method: "ONLINE", label: "Online Gateway", amountPaise: onlineTotal, txCount: settledBills.filter((b) => b.paymentMethod === "ONLINE").length, icon: CreditCard, color: "text-blue-500 bg-blue-50" },
+    { method: "UPI_QR", label: "UPI QR", amountPaise: upiTotal, txCount: settledBills.filter((b) => b.paymentMethod === "UPI_QR").length, icon: Wallet, color: "text-purple-500 bg-purple-50" },
   ];
 
-  // Recent transactions table
-  const recentBills = [
-    { id: "INV-1018", table: 2, time: "18:02", itemsCount: 4, subtotalPaise: 73000, taxPaise: 3650, totalPaise: 76650, method: "UPI_QR", status: "COMPLETED" },
-    { id: "INV-1017", table: 5, time: "17:45", itemsCount: 3, subtotalPaise: 62000, taxPaise: 3100, totalPaise: 65100, method: "ONLINE", status: "COMPLETED" },
-    { id: "INV-1016", table: 3, time: "17:15", itemsCount: 6, subtotalPaise: 124000, taxPaise: 6200, totalPaise: 130200, method: "CASH", status: "COMPLETED" },
-    { id: "INV-1015", table: 7, time: "16:50", itemsCount: 2, subtotalPaise: 45000, taxPaise: 2250, totalPaise: 47250, method: "UPI_QR", status: "COMPLETED" },
-    { id: "INV-1014", table: 1, time: "16:20", itemsCount: 5, subtotalPaise: 98000, taxPaise: 4900, totalPaise: 102900, method: "ONLINE", status: "COMPLETED" },
-  ];
+  // Recent transactions table (first 5)
+  const recentBills = settledBills.slice(0, 8);
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col">
@@ -187,9 +192,9 @@ export default function ManagerDashboardPage() {
                     {recentBills.map((bill) => (
                       <tr key={bill.id} className="hover:bg-slate-700/30 transition-colors">
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-200">{bill.id}</td>
-                        <td className="py-3.5 px-4 font-bold text-white">Table {bill.table}</td>
+                        <td className="py-3.5 px-4 font-bold text-white">Table {bill.tableNumber}</td>
                         <td className="py-3.5 px-4 text-slate-400">{bill.time}</td>
-                        <td className="py-3.5 px-4 font-semibold text-slate-300">{bill.method}</td>
+                        <td className="py-3.5 px-4 font-semibold text-slate-300">{bill.paymentMethod}</td>
                         <td className="py-3.5 px-4">
                           <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-extrabold">
                             {bill.status}

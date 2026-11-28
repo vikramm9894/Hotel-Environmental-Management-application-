@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, QrCode, Banknote, Users, Sparkles, Printer } from "lucide-react";
 import { MOCK_RESTAURANT, MOCK_TABLES } from "@/lib/mockData";
 import { formatRupee } from "@/lib/money";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 
 export default function DigitalBillPage() {
   const params = useParams();
@@ -41,6 +42,8 @@ export default function DigitalBillPage() {
   });
 
   const handleSimulatePayment = () => {
+    // Settle bill in shared restaurant store (live update to Manager Dashboard and resets table)
+    useRestaurantStore.getState().settleBill(table.tableNumber, "UPI_QR", totalAmountPaise, items.length);
     setIsPaid(true);
     setShowUPIModal(false);
   };
