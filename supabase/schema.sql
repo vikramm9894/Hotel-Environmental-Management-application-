@@ -1,3 +1,4 @@
+
 -- ==============================================================================
 -- 🍽️ HEMA - Smart Restaurant Management System
 -- Database Schema for Supabase (PostgreSQL)
