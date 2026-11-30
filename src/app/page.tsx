@@ -2,12 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Utensils, ChefHat, UserCheck, LayoutDashboard, QrCode, ArrowRight, Sparkles, KeyRound } from "lucide-react";
+import { Utensils, ChefHat, UserCheck, LayoutDashboard, QrCode, ArrowRight, Sparkles, KeyRound, RotateCcw } from "lucide-react";
 import { MOCK_TABLES, MOCK_RESTAURANT } from "@/lib/mockData";
 import { StaffPinModal } from "@/components/auth/StaffPinModal";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 
 export default function Home() {
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
+  const [isResetDone, setIsResetDone] = useState(false);
+  const resetDemoState = useRestaurantStore((s) => s.resetDemoState);
+
+  const handleReset = () => {
+    resetDemoState();
+    setIsResetDone(true);
+    setTimeout(() => setIsResetDone(false), 2000);
+  };
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white p-4 sm:p-8 flex flex-col justify-between">
@@ -42,6 +51,15 @@ export default function Home() {
             <QrCode className="w-3.5 h-3.5 text-purple-400" />
             <span>Print Standees (A6)</span>
           </Link>
+
+          <button
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold border border-rose-500/20 transition-all active:scale-95"
+            title="Reset store back to default 10 tables and demo orders"
+          >
+            <RotateCcw className={`w-3.5 h-3.5 ${isResetDone ? "animate-spin text-emerald-400" : "text-rose-400"}`} />
+            <span>{isResetDone ? "State Reset!" : "Reset Demo State"}</span>
+          </button>
         </div>
         <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-orange-400 bg-clip-text text-transparent">
           {MOCK_RESTAURANT.name}

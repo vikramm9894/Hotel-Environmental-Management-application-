@@ -223,3 +223,97 @@ export function subscribeToWaiterCalls(onCall: (payload: any) => void) {
     supabase.removeChannel(channel);
   };
 }
+
+// 8. Create Service Request (Water, Waiter, Bill, Cutlery)
+export async function createServiceRequestInSupabase(
+  tableId: string,
+  type: "CALL_WAITER" | "WATER" | "BILL" | "CUTLERY"
+) {
+  if (!isSupabaseConfigured) {
+    return { success: true, mode: "MOCK" };
+  }
+
+  try {
+    // Get active table session
+    const { data: session } = await supabase
+      .from("table_sessions")
+      .select("id")
+      .eq("table_id", tableId)
+      .eq("status", "ACTIVE")
+      .single();
+
+    if (!session) {
+      console.warn("No active session for table", tableId);
+      return { success: false, error: "No active table session found." };
+    }
+
+    const { data, error } = await supabase
+      .from("service_requests")
+      .insert({
+        session_id: session.id,
+        type,
+        status: "PENDING",
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return { success: true, data };
+  } catch (err: any) {
+    console.error("Failed to create service request in Supabase:", err);
+    return { success: false, error: err.message };
+  }
+}
+
+// 9. Update Order Item Status via Database RPC (Enforces State Machine)
+export async function updateOrderItemStatusInSupabase(
+  itemId: string,
+  newStatus: "ACCEPTED" | "COOKING" | "READY" | "SERVED" | "CANCELLED",
+  staffId?: string,
+  cancelReason?: string
+) {
+  if (!isSupabaseConfigured) {
+    return { success: true, mode: "MOCK" };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc("rpc_update_order_item_status", {
+      p_item_id: itemId,
+      p_new_status: newStatus,
+      p_staff_id: staffId || null,
+      p_cancel_reason: cancelReason || null,
+    });
+
+    if (error) throw error;
+    return { success: true, data };
+  } catch (err: any) {
+    console.error("RPC rpc_update_order_item_status failed:", err);
+    return { success: false, error: err.message };
+  }
+}
+
+// 10. Settle Bill via Database RPC (Verifies Staff PIN, records payment in paise, closes session)
+export async function settleBillInSupabase(
+  billId: string,
+  paymentMethod: "CASH" | "UPI_QR" | "ONLINE",
+  staffPin: string
+) {
+  if (!isSupabaseConfigured) {
+    return { success: true, mode: "MOCK" };
+  }
+
+  try {
+    const { data, error } = await supabase.rpc("rpc_settle_bill", {
+      p_bill_id: billId,
+      p_payment_method: paymentMethod,
+      p_staff_pin: staffPin,
+    });
+
+    if (error) throw error;
+    return { success: true, data };
+  } catch (err: any) {
+    console.error("RPC rpc_settle_bill failed:", err);
+    return { success: false, error: err.message };
+  }
+}
+

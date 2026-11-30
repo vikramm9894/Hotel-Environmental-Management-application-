@@ -54,6 +54,7 @@ interface RestaurantStore {
     amountPaise: number,
     itemsCount: number
   ) => string;
+  resetDemoState: () => void;
 
   // Realtime Broadcast Channel Listener
   initBroadcastSync: () => () => void;
@@ -311,6 +312,64 @@ export const useRestaurantStore = create<RestaurantStore>()(
 
         broadcastEvent("BILL_SETTLED", newRecord);
         return invoiceId;
+      },
+
+      // Reset Demo State back to pristine initial seed
+      resetDemoState: () => {
+        set({
+          tables: MOCK_TABLES,
+          orderSequence: 104,
+          serviceAlerts: [
+            { id: "alt-1", tableNumber: 2, type: "WAITER", time: "2m ago" },
+            { id: "alt-2", tableNumber: 7, type: "BILL", time: "5m ago" },
+          ],
+          orders: [
+            {
+              id: "ticket-102",
+              orderToken: "K-102",
+              tableNumber: 2,
+              placedAt: new Date(Date.now() - 4 * 60 * 1000),
+              overallStatus: "COOKING",
+              items: [
+                { id: "it-1", name: "Butter Chicken", quantity: 1, status: "COOKING", notes: "Extra spicy" },
+                { id: "it-2", name: "Butter Naan", quantity: 2, status: "COOKING" },
+              ],
+            },
+            {
+              id: "ticket-099",
+              orderToken: "K-099",
+              tableNumber: 5,
+              placedAt: new Date(Date.now() - 9 * 60 * 1000),
+              overallStatus: "COOKING",
+              items: [
+                { id: "it-3", name: "Paneer Tikka", quantity: 1, status: "READY" },
+                { id: "it-4", name: "Chicken Hakka Noodles", quantity: 1, status: "COOKING" },
+              ],
+            },
+            {
+              id: "ticket-100",
+              orderToken: "K-100",
+              tableNumber: 3,
+              placedAt: new Date(Date.now() - 14 * 60 * 1000),
+              overallStatus: "READY",
+              items: [
+                { id: "it-5", name: "Hara Bhara Kebab", quantity: 1, status: "READY" },
+                { id: "it-6", name: "Veg Fried Rice", quantity: 1, status: "READY" },
+              ],
+            },
+          ],
+          settledBills: [
+            { id: "INV-1018", tableNumber: 2, time: "18:02", itemsCount: 4, subtotalPaise: 73000, taxPaise: 3650, totalPaise: 76650, paymentMethod: "UPI_QR", status: "COMPLETED" },
+            { id: "INV-1017", tableNumber: 5, time: "17:45", itemsCount: 3, subtotalPaise: 62000, taxPaise: 3100, totalPaise: 65100, paymentMethod: "ONLINE", status: "COMPLETED" },
+            { id: "INV-1016", tableNumber: 3, time: "17:15", itemsCount: 6, subtotalPaise: 124000, taxPaise: 6200, totalPaise: 130200, paymentMethod: "CASH", status: "COMPLETED" },
+            { id: "INV-1015", tableNumber: 7, time: "16:50", itemsCount: 2, subtotalPaise: 45000, taxPaise: 2250, totalPaise: 47250, paymentMethod: "UPI_QR", status: "COMPLETED" },
+            { id: "INV-1014", tableNumber: 1, time: "16:20", itemsCount: 5, subtotalPaise: 98000, taxPaise: 4900, totalPaise: 102900, paymentMethod: "ONLINE", status: "COMPLETED" },
+          ],
+        });
+        if (typeof window !== "undefined") {
+          localStorage.removeItem("hema_restaurant_storage");
+        }
+        broadcastEvent("RESET_STATE");
       },
 
       // Cross-Tab Event Sync Hook
