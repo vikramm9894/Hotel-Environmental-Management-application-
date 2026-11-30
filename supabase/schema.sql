@@ -171,7 +171,229 @@ CREATE POLICY "Public Read Menu Items" ON menu_items FOR SELECT USING (is_availa
 -- Allow public insert/read of orders and service requests for dining guests
 CREATE POLICY "Guests Insert Orders" ON orders FOR INSERT WITH CHECK (TRUE);
 CREATE POLICY "Guests Read Orders" ON orders FOR SELECT USING (TRUE);
+CREATE POLICY "Staff Update Orders" ON orders FOR UPDATE USING (TRUE);
+
 CREATE POLICY "Guests Insert Order Items" ON order_items FOR INSERT WITH CHECK (TRUE);
 CREATE POLICY "Guests Read Order Items" ON order_items FOR SELECT USING (TRUE);
+CREATE POLICY "Staff Update Order Items" ON order_items FOR UPDATE USING (TRUE);
+
 CREATE POLICY "Guests Insert Service Requests" ON service_requests FOR INSERT WITH CHECK (TRUE);
 CREATE POLICY "Guests Read Service Requests" ON service_requests FOR SELECT USING (TRUE);
+CREATE POLICY "Staff Update Service Requests" ON service_requests FOR UPDATE USING (TRUE);
+
+-- Table Sessions policies
+CREATE POLICY "Guests Read Table Sessions" ON table_sessions FOR SELECT USING (TRUE);
+CREATE POLICY "Guests Insert Table Sessions" ON table_sessions FOR INSERT WITH CHECK (TRUE);
+CREATE POLICY "Staff Update Table Sessions" ON table_sessions FOR UPDATE USING (TRUE);
+
+-- Bills & Payments policies
+CREATE POLICY "Public Read Bills" ON bills FOR SELECT USING (TRUE);
+CREATE POLICY "Staff Insert Bills" ON bills FOR INSERT WITH CHECK (TRUE);
+CREATE POLICY "Staff Update Bills" ON bills FOR UPDATE USING (TRUE);
+
+CREATE POLICY "Staff Read Payments" ON payments FOR SELECT USING (TRUE);
+CREATE POLICY "Staff Insert Payments" ON payments FOR INSERT WITH CHECK (TRUE);
+
+-- Staff PIN verification read
+CREATE POLICY "Staff Read Login" ON staff FOR SELECT USING (TRUE);
+
+-- Audit logs
+CREATE POLICY "Staff Insert Audit Logs" ON audit_logs FOR INSERT WITH CHECK (TRUE);
+CREATE POLICY "Staff Read Audit Logs" ON audit_logs FOR SELECT USING (TRUE);
+
+-- ==============================================================================
+-- ⚡ DATABASE FUNCTIONS & STORED PROCEDURES (RPCs)
+-- ==============================================================================
+
+-- 1. Atomic Order Creation with Price Freezing & Daily Token Sequence (K-101, K-102...)
+CREATE OR REPLACE FUNCTION rpc_place_order(
+    p_session_id UUID,
+    p_items JSONB -- Array of { item_id, quantity, notes }
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_order_id UUID;
+    v_daily_seq INT;
+    v_item RECORD;
+    v_menu_item RECORD;
+BEGIN
+    -- Calculate next order sequence for today
+    SELECT COALESCE(MAX(order_token_seq), 100) + 1 INTO v_daily_seq
+    FROM orders
+    WHERE created_at >= CURRENT_DATE;
+
+    -- Create order header
+    INSERT INTO orders (session_id, order_token_seq)
+    VALUES (p_session_id, v_daily_seq)
+    RETURNING id INTO v_order_id;
+
+    -- Insert each item with frozen price snapshots
+    FOR v_item IN SELECT * FROM jsonb_to_recordset(p_items) AS x(item_id UUID, quantity INT, notes TEXT)
+    LOOP
+        SELECT name, price_paise, tax_percent INTO v_menu_item
+        FROM menu_items
+        WHERE id = v_item.item_id;
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Menu item % not found', v_item.item_id;
+        END IF;
+
+        INSERT INTO order_items (
+            order_id,
+            item_id,
+            name_snapshot,
+            price_snapshot_paise,
+            tax_percent_snapshot,
+            quantity,
+            customer_notes,
+            status
+        ) VALUES (
+            v_order_id,
+            v_item.item_id,
+            v_menu_item.name,
+            v_menu_item.price_paise,
+            v_menu_item.tax_percent,
+            v_item.quantity,
+            v_item.notes,
+            'PLACED'
+        );
+    END LOOP;
+
+    RETURN jsonb_build_object(
+        'order_id', v_order_id,
+        'order_token_seq', v_daily_seq,
+        'order_token_label', 'K-' || v_daily_seq::TEXT
+    );
+END;
+$$;
+
+-- 2. Finite State Machine Order Item Transition with Cancellation Safeguards
+CREATE OR REPLACE FUNCTION rpc_update_order_item_status(
+    p_item_id UUID,
+    p_new_status TEXT,
+    p_staff_id UUID DEFAULT NULL,
+    p_cancel_reason TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_current_status TEXT;
+    v_order_id UUID;
+BEGIN
+    SELECT status, order_id INTO v_current_status, v_order_id
+    FROM order_items
+    WHERE id = p_item_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Order item % not found', p_item_id;
+    END IF;
+
+    -- Validation Rules
+    IF p_new_status = 'CANCELLED' THEN
+        IF v_current_status IN ('COOKING', 'READY', 'SERVED') THEN
+            IF p_staff_id IS NULL THEN
+                RAISE EXCEPTION 'Cannot cancel item once cooking has begun without manager/staff PIN authorization';
+            END IF;
+            -- Log forced cancellation to audit_logs
+            INSERT INTO audit_logs (staff_id, action, details)
+            VALUES (
+                p_staff_id,
+                'ITEM_CANCELLED_LATE',
+                jsonb_build_object('item_id', p_item_id, 'previous_status', v_current_status, 'reason', p_cancel_reason)
+            );
+        END IF;
+    ELSIF v_current_status = 'PLACED' AND p_new_status NOT IN ('ACCEPTED', 'COOKING', 'CANCELLED') THEN
+        RAISE EXCEPTION 'Invalid transition from PLACED to %', p_new_status;
+    ELSIF v_current_status = 'COOKING' AND p_new_status NOT IN ('READY', 'CANCELLED') THEN
+        RAISE EXCEPTION 'Invalid transition from COOKING to %', p_new_status;
+    ELSIF v_current_status = 'READY' AND p_new_status NOT IN ('SERVED', 'CANCELLED') THEN
+        RAISE EXCEPTION 'Invalid transition from READY to %', p_new_status;
+    END IF;
+
+    UPDATE order_items
+    SET status = p_new_status,
+        cancelled_reason = p_cancel_reason,
+        updated_at = NOW()
+    WHERE id = p_item_id;
+
+    RETURN jsonb_build_object('success', TRUE, 'item_id', p_item_id, 'new_status', p_new_status);
+END;
+$$;
+
+-- 3. Bill Settlement with Staff Verification & Session Closure
+CREATE OR REPLACE FUNCTION rpc_settle_bill(
+    p_bill_id UUID,
+    p_payment_method TEXT,
+    p_staff_pin TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_staff RECORD;
+    v_bill RECORD;
+    v_session_id UUID;
+    v_table_id UUID;
+BEGIN
+    -- Verify Staff PIN
+    SELECT id, name, role INTO v_staff
+    FROM staff
+    WHERE pin_code = p_staff_pin;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Invalid Staff PIN code';
+    END IF;
+
+    -- Fetch Bill
+    SELECT id, session_id, total_amount_paise, status INTO v_bill
+    FROM bills
+    WHERE id = p_bill_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Bill % not found', p_bill_id;
+    END IF;
+
+    IF v_bill.status = 'PAID' THEN
+        RAISE EXCEPTION 'Bill % is already settled and paid', p_bill_id;
+    END IF;
+
+    -- Update Bill to PAID
+    UPDATE bills
+    SET status = 'PAID'
+    WHERE id = p_bill_id;
+
+    -- Insert Payment Record
+    INSERT INTO payments (bill_id, amount_paise, payment_method, verified_by_staff_id)
+    VALUES (p_bill_id, v_bill.total_amount_paise, p_payment_method, v_staff.id);
+
+    -- Close Table Session
+    UPDATE table_sessions
+    SET status = 'CLOSED',
+        closed_at = NOW()
+    WHERE id = v_bill.session_id
+    RETURNING table_id INTO v_table_id;
+
+    -- Log to Audit Logs
+    INSERT INTO audit_logs (staff_id, action, details)
+    VALUES (
+        v_staff.id,
+        'BILL_SETTLED',
+        jsonb_build_object('bill_id', p_bill_id, 'amount_paise', v_bill.total_amount_paise, 'method', p_payment_method)
+    );
+
+    RETURN jsonb_build_object(
+        'success', TRUE,
+        'bill_id', p_bill_id,
+        'amount_paise', v_bill.total_amount_paise,
+        'verified_by', v_staff.name,
+        'status', 'PAID'
+    );
+END;
+$$;
+
