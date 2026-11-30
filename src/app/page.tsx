@@ -26,6 +26,22 @@ export default function Home() {
             <KeyRound className="w-3.5 h-3.5 text-orange-400" />
             <span>Staff Terminal PIN</span>
           </button>
+
+          <Link
+            href="/demo"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-bold border border-emerald-500/30 transition-all hover:scale-105"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            <span>4-in-1 Live Simulator</span>
+          </Link>
+
+          <Link
+            href="/admin/tables"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 text-xs font-bold border border-purple-500/30 transition-all hover:scale-105"
+          >
+            <QrCode className="w-3.5 h-3.5 text-purple-400" />
+            <span>Print Standees (A6)</span>
+          </Link>
         </div>
         <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-orange-400 bg-clip-text text-transparent">
           {MOCK_RESTAURANT.name}

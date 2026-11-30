@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { LayoutDashboard, TrendingUp, Users, CheckCircle2, QrCode, ArrowLeft, DollarSign, Wallet, CreditCard, Banknote, Printer } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Users, CheckCircle2, QrCode, ArrowLeft, DollarSign, Wallet, CreditCard, Banknote, Printer, UtensilsCrossed } from "lucide-react";
 import { MOCK_RESTAURANT, MOCK_TABLES } from "@/lib/mockData";
 import { formatRupee } from "@/lib/money";
 import { useRestaurantStore } from "@/store/useRestaurantStore";
@@ -60,29 +60,47 @@ export default function ManagerDashboardPage() {
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-2xl border border-slate-800">
-          <button
-            onClick={() => setActiveTab("OVERVIEW")}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
-              activeTab === "OVERVIEW"
-                ? "bg-purple-600 text-white shadow-md shadow-purple-600/20"
-                : "text-slate-400 hover:text-white"
-            }`}
+        {/* Navigation Tabs & Actions */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-2xl border border-slate-800">
+            <button
+              onClick={() => setActiveTab("OVERVIEW")}
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                activeTab === "OVERVIEW"
+                  ? "bg-purple-600 text-white shadow-md shadow-purple-600/20"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Sales Overview
+            </button>
+            <button
+              onClick={() => setActiveTab("QR_CODES")}
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-1.5 ${
+                activeTab === "QR_CODES"
+                  ? "bg-purple-600 text-white shadow-md shadow-purple-600/20"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>QR Quick Preview</span>
+            </button>
+          </div>
+
+          <Link
+            href="/admin/tables"
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-purple-300 hover:text-white text-xs font-extrabold border border-purple-500/20 transition-all flex items-center gap-1.5"
           >
-            Sales Overview
-          </button>
-          <button
-            onClick={() => setActiveTab("QR_CODES")}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-1.5 ${
-              activeTab === "QR_CODES"
-                ? "bg-purple-600 text-white shadow-md shadow-purple-600/20"
-                : "text-slate-400 hover:text-white"
-            }`}
+            <Printer className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Standee Studio</span>
+          </Link>
+
+          <Link
+            href="/admin/menu"
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white text-xs font-extrabold border border-amber-500/20 transition-all flex items-center gap-1.5"
           >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>Table QR Codes</span>
-          </button>
+            <UtensilsCrossed className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Menu Manager</span>
+          </Link>
         </div>
       </header>
 
