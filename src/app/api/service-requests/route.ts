@@ -1,17 +1,30 @@
 import { NextResponse } from "next/server";
-import { MOCK_TABLES } from "@/lib/mockData";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import {
+  fetchLiveRestaurantSnapshot,
+  getOrCreateActiveSession,
+  getTableRowByNumber,
+} from "@/lib/dbHelpers";
 
-let activeServiceRequests: any[] = [
-  { id: "alt-1", tableNumber: 2, type: "WAITER", status: "PENDING", createdAt: new Date(Date.now() - 2 * 60 * 1000).toISOString() },
-  { id: "alt-2", tableNumber: 7, type: "BILL", status: "PENDING", createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString() },
-];
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json({
-    success: true,
-    count: activeServiceRequests.length,
-    requests: activeServiceRequests,
-  });
+  if (!isSupabaseConfigured) {
+    return NextResponse.json({ success: true, mode: "MOCK", count: 0, requests: [] });
+  }
+
+  try {
+    const snapshot = await fetchLiveRestaurantSnapshot();
+    return NextResponse.json({
+      success: true,
+      mode: "SUPABASE",
+      count: snapshot.serviceAlerts.length,
+      requests: snapshot.serviceAlerts,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
+  }
 }
 
 export async function POST(request: Request) {
@@ -19,33 +32,116 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { tableNumber, type } = body;
 
-    const validTypes = ["WATER", "WAITER", "BILL", "CUTLERY"];
+    const validTypes = ["WATER", "WAITER", "CALL_WAITER", "BILL", "CUTLERY"];
     if (!tableNumber || !type || !validTypes.includes(type)) {
       return NextResponse.json(
-        { success: false, error: `Invalid payload. Required: tableNumber, and type in [${validTypes.join(", ")}].` },
+        {
+          success: false,
+          error: `Invalid payload. Required: tableNumber and type in [${validTypes.join(", ")}].`,
+        },
         { status: 400 }
       );
     }
 
-    const newRequest = {
-      id: `alt-${Date.now()}`,
-      tableNumber,
-      type,
-      status: "PENDING",
-      createdAt: new Date().toISOString(),
-    };
+    if (!isSupabaseConfigured) {
+      return NextResponse.json(
+        {
+          success: true,
+          mode: "MOCK",
+          request: {
+            id: `alt-${Date.now()}`,
+            tableNumber,
+            type: type === "CALL_WAITER" ? "WAITER" : type,
+            time: "Just now",
+          },
+        },
+        { status: 201 }
+      );
+    }
 
-    activeServiceRequests.unshift(newRequest);
+    const tableRow = await getTableRowByNumber(Number(tableNumber));
+    if (!tableRow) {
+      return NextResponse.json(
+        { success: false, error: `Table ${tableNumber} not found.` },
+        { status: 404 }
+      );
+    }
 
-    return NextResponse.json({
-      success: true,
-      message: `Service request '${type}' dispatched for Table ${tableNumber}.`,
-      request: newRequest,
-    }, { status: 201 });
-  } catch (err: any) {
+    const session = await getOrCreateActiveSession(tableRow.id);
+
+    const { data: inserted, error } = await supabase
+      .from("service_requests")
+      .insert({
+        session_id: session.id,
+        type,
+        status: "PENDING",
+      })
+      .select("id, type, status, created_at")
+      .single();
+
+    if (error || !inserted) {
+      return NextResponse.json(
+        { success: false, error: error?.message || "Failed to create service request." },
+        { status: 500 }
+      );
+    }
+
+    // Flip session status to BILL_REQUESTED when guest requests bill / cash collection
+    if (type === "BILL") {
+      await supabase
+        .from("table_sessions")
+        .update({ status: "BILL_REQUESTED" })
+        .eq("id", session.id);
+    }
+
     return NextResponse.json(
-      { success: false, error: err?.message || "Internal server error" },
-      { status: 500 }
+      {
+        success: true,
+        mode: "SUPABASE",
+        request: {
+          id: inserted.id,
+          tableNumber: tableRow.table_number,
+          type: inserted.type === "CALL_WAITER" ? "WAITER" : inserted.type,
+          status: inserted.status,
+          time: "Just now",
+        },
+      },
+      { status: 201 }
     );
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json();
+    const { alertId, status = "RESOLVED" } = body;
+
+    if (!alertId || !["ACKNOWLEDGED", "RESOLVED"].includes(status)) {
+      return NextResponse.json(
+        { success: false, error: "Provide valid alertId and status (ACKNOWLEDGED | RESOLVED)." },
+        { status: 400 }
+      );
+    }
+
+    if (!isSupabaseConfigured) {
+      return NextResponse.json({ success: true, mode: "MOCK" });
+    }
+
+    const { error } = await supabase
+      .from("service_requests")
+      .update({ status })
+      .eq("id", alertId);
+
+    if (error) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, alertId, status });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }
