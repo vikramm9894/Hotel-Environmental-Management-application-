@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowLeft, Play, RotateCcw, Volume2, Sparkles, CheckCircle2, ChefHat, UserCheck, Utensils, LayoutDashboard, QrCode } from "lucide-react";
 import { useRestaurantStore } from "@/store/useRestaurantStore";
@@ -18,7 +18,13 @@ export default function SplitScreenDemoPage() {
     markTableServed,
     settleBill,
     markTableFree,
+    initBroadcastSync,
   } = useRestaurantStore();
+
+  useEffect(() => {
+    const cleanup = initBroadcastSync();
+    return () => cleanup();
+  }, [initBroadcastSync]);
 
   const [simStep, setSimStep] = useState<string>("Ready to start simulation");
   const [isRunningSim, setIsRunningSim] = useState(false);

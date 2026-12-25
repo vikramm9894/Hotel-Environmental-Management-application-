@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
-import { Utensils, ChefHat, UserCheck, LayoutDashboard, QrCode, ArrowRight, Sparkles, KeyRound, RotateCcw } from "lucide-react";
+import { Utensils, ChefHat, UserCheck, LayoutDashboard, QrCode, ArrowRight, Sparkles, KeyRound, RotateCcw, Cloud } from "lucide-react";
 import { MOCK_TABLES, MOCK_RESTAURANT } from "@/lib/mockData";
 import { StaffPinModal } from "@/components/auth/StaffPinModal";
 import { useRestaurantStore } from "@/store/useRestaurantStore";
@@ -10,7 +10,12 @@ import { useRestaurantStore } from "@/store/useRestaurantStore";
 export default function Home() {
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
   const [isResetDone, setIsResetDone] = useState(false);
-  const resetDemoState = useRestaurantStore((s) => s.resetDemoState);
+  const { resetDemoState, initBroadcastSync, dataMode, isSyncing } = useRestaurantStore();
+
+  useEffect(() => {
+    const cleanup = initBroadcastSync();
+    return () => cleanup();
+  }, [initBroadcastSync]);
 
   const handleReset = () => {
     resetDemoState();
@@ -22,10 +27,16 @@ export default function Home() {
     <main className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-white p-4 sm:p-8 flex flex-col justify-between">
       {/* Header */}
       <div className="max-w-5xl mx-auto w-full pt-6 text-center space-y-3">
-        <div className="flex items-center justify-center gap-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-orange-500/20 text-orange-400 text-xs font-semibold uppercase tracking-wider border border-orange-500/30">
-            <Sparkles className="w-3.5 h-3.5" />
-            Frontend Developer Hub
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <div
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border ${
+              dataMode === "SUPABASE"
+                ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                : "bg-amber-500/20 text-amber-300 border-amber-500/30"
+            }`}
+          >
+            <Cloud className={`w-3.5 h-3.5 ${isSyncing ? "animate-pulse" : ""}`} />
+            <span>{dataMode === "SUPABASE" ? "Live Supabase Cloud" : "Local Demo Mode"}</span>
           </div>
 
           <button
@@ -55,10 +66,22 @@ export default function Home() {
           <button
             onClick={handleReset}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-semibold border border-rose-500/20 transition-all active:scale-95"
-            title="Reset store back to default 10 tables and demo orders"
+            title={
+              dataMode === "SUPABASE"
+                ? "Fetch latest live snapshot from Supabase Cloud"
+                : "Reset store back to default 10 tables and demo orders"
+            }
           >
             <RotateCcw className={`w-3.5 h-3.5 ${isResetDone ? "animate-spin text-emerald-400" : "text-rose-400"}`} />
-            <span>{isResetDone ? "State Reset!" : "Reset Demo State"}</span>
+            <span>
+              {isResetDone
+                ? dataMode === "SUPABASE"
+                  ? "Synced!"
+                  : "State Reset!"
+                : dataMode === "SUPABASE"
+                ? "Refresh Live Data"
+                : "Reset Demo State"}
+            </span>
           </button>
         </div>
         <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-orange-400 bg-clip-text text-transparent">

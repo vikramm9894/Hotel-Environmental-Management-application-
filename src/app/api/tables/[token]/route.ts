@@ -80,3 +80,60 @@ export async function GET(
     return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }
+
+// PATCH /api/tables/[token] -> Close active session & mark table free/clean
+export async function PATCH(
+  request: Request,
+  { params }: { params: { token: string } }
+) {
+  if (!isSupabaseConfigured) {
+    return NextResponse.json({ success: true, mode: "MOCK" });
+  }
+
+  try {
+    const body = await request.json().catch(() => ({}));
+    if (body?.action !== "CLOSE_SESSION") {
+      return NextResponse.json({ success: false, error: "Unsupported action." }, { status: 400 });
+    }
+
+    const { data: table, error: tableErr } = await supabase
+      .from("tables")
+      .select("id, table_number")
+      .eq("qr_token", params.token)
+      .single();
+
+    if (tableErr || !table) {
+      return NextResponse.json({ success: false, error: "Table not found." }, { status: 404 });
+    }
+
+    const { data: activeSessions } = await supabase
+      .from("table_sessions")
+      .select("id")
+      .eq("table_id", table.id)
+      .in("status", ["ACTIVE", "BILL_REQUESTED"]);
+
+    const sessionIds = (activeSessions || []).map((s) => s.id);
+    if (sessionIds.length > 0) {
+      await supabase
+        .from("service_requests")
+        .update({ status: "RESOLVED" })
+        .in("session_id", sessionIds)
+        .in("status", ["PENDING", "ACKNOWLEDGED"]);
+
+      await supabase
+        .from("table_sessions")
+        .update({ status: "CLOSED", closed_at: new Date().toISOString() })
+        .in("id", sessionIds);
+    }
+
+    return NextResponse.json({
+      success: true,
+      mode: "SUPABASE",
+      tableNumber: table.table_number,
+      closedSessions: sessionIds.length,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
+  }
+}

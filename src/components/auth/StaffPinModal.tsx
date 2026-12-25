@@ -13,12 +13,15 @@ interface StaffPinModalProps {
 export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
   const router = useRouter();
   const loginStaff = useRestaurantStore((s) => s.loginStaff);
+  const setStaffSession = useRestaurantStore((s) => s.setStaffSession);
   const [pin, setPin] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [isChecking, setIsChecking] = useState(false);
 
   if (!isOpen) return null;
 
   const handleDigit = (digit: string) => {
+    if (isChecking) return;
     if (pin.length < 4) {
       const nextPin = pin + digit;
       setPin(nextPin);
@@ -26,7 +29,7 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
 
       // Auto-validate when 4 digits are entered
       if (nextPin.length === 4) {
-        validatePin(nextPin);
+        void validatePin(nextPin);
       }
     }
   };
@@ -36,9 +39,43 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
     setErrorMsg("");
   };
 
-  const validatePin = (inputPin: string) => {
-    const session = loginStaff(inputPin);
-    if (!session) {
+  const routeByRole = (role: "ADMIN" | "WAITER" | "KITCHEN") => {
+    if (role === "ADMIN") router.push("/admin/dashboard");
+    else if (role === "WAITER") router.push("/waiter");
+    else if (role === "KITCHEN") router.push("/kitchen");
+  };
+
+  const validatePin = async (inputPin: string) => {
+    setIsChecking(true);
+    try {
+      const res = await fetch("/api/auth/pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: inputPin }),
+      });
+      const data = await res.json();
+
+      if (res.ok && data?.valid && data?.staff) {
+        setStaffSession(data.staff);
+        setPin("");
+        onClose();
+        routeByRole(data.staff.role);
+        return;
+      }
+
+      if (res.status === 401) {
+        setErrorMsg("Invalid PIN. Try Admin (1234), Waiter (5678), or Kitchen (9012)");
+        setPin("");
+        return;
+      }
+    } catch {
+      // Offline fallback to local PIN directory
+    } finally {
+      setIsChecking(false);
+    }
+
+    const localSession = loginStaff(inputPin);
+    if (!localSession) {
       setErrorMsg("Invalid PIN. Try Admin (1234), Waiter (5678), or Kitchen (9012)");
       setPin("");
       return;
@@ -46,9 +83,7 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
 
     setPin("");
     onClose();
-    if (session.role === "ADMIN") router.push("/admin/dashboard");
-    else if (session.role === "WAITER") router.push("/waiter");
-    else if (session.role === "KITCHEN") router.push("/kitchen");
+    routeByRole(localSession.role);
   };
 
   return (

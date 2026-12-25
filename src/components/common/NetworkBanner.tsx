@@ -26,6 +26,7 @@ export function NetworkBanner() {
       // Core design rule: Re-fetch full fresh snapshot upon reconnect rather than replaying missed events
       try {
         useRestaurantStore.persist?.rehydrate();
+        void useRestaurantStore.getState().syncFromServer();
       } catch (e) {
         console.warn("Rehydration error:", e);
       }

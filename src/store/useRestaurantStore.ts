@@ -11,6 +11,7 @@ import {
 import { KitchenTicket, KitchenOrderItem } from "@/components/kitchen/OrderTicketCard";
 import { soundPlayer } from "@/lib/sound";
 import { canTransition, OrderStatus, UserRole } from "@/lib/stateMachine";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 
 export interface ServiceAlert {
   id: string;
@@ -53,6 +54,9 @@ interface RestaurantStore {
   menuItems: MenuItem[];
   categories: Category[];
   staffSession: StaffSession | null;
+  dataMode: "MOCK" | "SUPABASE";
+  isSyncing: boolean;
+  lastSyncedAt: number | null;
 
   // Order & Kitchen Actions
   placeOrder: (
@@ -104,11 +108,13 @@ interface RestaurantStore {
 
   // Staff Terminal Session
   loginStaff: (pin: string) => StaffSession | null;
+  setStaffSession: (session: StaffSession | null) => void;
   logoutStaff: () => void;
 
   resetDemoState: () => void;
 
-  // Realtime Broadcast Channel Listener
+  // Realtime Cloud Sync & Cross-Tab Listener
+  syncFromServer: () => Promise<void>;
   initBroadcastSync: () => () => void;
 }
 
@@ -117,6 +123,10 @@ const STAFF_DIRECTORY: Record<string, StaffSession> = {
   "5678": { id: "stf-waiter", name: "Walter Floor", role: "WAITER" },
   "9012": { id: "stf-kitchen", name: "Chef Sanjeev", role: "KITCHEN" },
 };
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (id?: string) => Boolean(id && UUID_REGEX.test(id));
+const canCallBackend = () => typeof window !== "undefined" && isSupabaseConfigured;
 
 function createInitialOrders(): KitchenTicket[] {
   return [
@@ -250,7 +260,7 @@ function deriveTableStatus(
   return "DINING";
 }
 
-// Global broadcast channel for cross-tab communication
+// Global broadcast channel for same-browser cross-tab communication
 let broadcastChannel: BroadcastChannel | null = null;
 if (typeof window !== "undefined" && "BroadcastChannel" in window) {
   broadcastChannel = new BroadcastChannel("hema_restaurant_realtime");
@@ -266,13 +276,85 @@ function broadcastEvent(type: string, payload?: unknown) {
   }
 }
 
+// Singleton Realtime WebSocket subscription manager
+let activeRealtimeRefCount = 0;
+let activeRealtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+let realtimeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleRealtimeSync(syncFn: () => Promise<void>) {
+  if (realtimeDebounceTimer) clearTimeout(realtimeDebounceTimer);
+  realtimeDebounceTimer = setTimeout(() => {
+    void syncFn();
+  }, 150);
+}
+
+async function apiMutate(
+  url: string,
+  method: "POST" | "PATCH" | "DELETE",
+  body?: Record<string, unknown>,
+  onDone?: () => void
+) {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      console.warn(`Supabase API ${method} ${url} warning:`, errData?.error || res.status);
+    }
+  } catch (err) {
+    console.warn(`Supabase API ${method} ${url} network error:`, err);
+  } finally {
+    onDone?.();
+  }
+}
+
 export const useRestaurantStore = create<RestaurantStore>()(
   persist(
     (set, get) => ({
       ...createInitialState(),
       staffSession: null,
+      dataMode: isSupabaseConfigured ? "SUPABASE" : "MOCK",
+      isSyncing: false,
+      lastSyncedAt: null,
 
-      // Place New Customer Order
+      // Pull full live snapshot from /api/snapshot (Supabase Cloud)
+      syncFromServer: async () => {
+        if (!canCallBackend()) return;
+        set({ isSyncing: true });
+        try {
+          const res = await fetch("/api/snapshot", { cache: "no-store" });
+          if (!res.ok) return;
+          const payload = await res.json();
+          if (payload?.mode === "SUPABASE" && payload?.snapshot) {
+            const snap = payload.snapshot;
+            const parsedOrders: KitchenTicket[] = (snap.orders || []).map(
+              (o: KitchenTicket & { placedAt: string | Date }) => ({
+                ...o,
+                placedAt: new Date(o.placedAt),
+              })
+            );
+            set({
+              tables: snap.tables || [],
+              orders: parsedOrders,
+              serviceAlerts: snap.serviceAlerts || [],
+              settledBills: snap.settledBills || [],
+              categories: snap.categories || [],
+              menuItems: snap.menuItems || [],
+              dataMode: "SUPABASE",
+              lastSyncedAt: Date.now(),
+            });
+          }
+        } catch (err) {
+          console.warn("Snapshot sync failed (using cached state):", err);
+        } finally {
+          set({ isSyncing: false });
+        }
+      },
+
+      // Place New Customer Order (Optimistic UI + atomic Supabase rpc_place_order)
       placeOrder: (tableNumber, cartItems, orderNotes) => {
         const nextSeq = get().orderSequence + 1;
         const orderToken = `K-${nextSeq}`;
@@ -314,6 +396,25 @@ export const useRestaurantStore = create<RestaurantStore>()(
 
         soundPlayer.playChime();
         broadcastEvent("ORDER_PLACED", { orderToken, tableNumber });
+
+        if (canCallBackend()) {
+          void apiMutate(
+            "/api/orders",
+            "POST",
+            {
+              tableNumber,
+              orderNotes: trimmedOrderNotes,
+              items: cartItems.map((ci) => ({
+                itemId: ci.item.id,
+                name: ci.item.name,
+                quantity: ci.quantity,
+                notes: ci.notes,
+              })),
+            },
+            () => void get().syncFromServer()
+          );
+        }
+
         return orderToken;
       },
 
@@ -345,6 +446,20 @@ export const useRestaurantStore = create<RestaurantStore>()(
         });
 
         broadcastEvent("ITEM_STATUS_CHANGED", { ticketId, itemId, newStatus });
+
+        if (canCallBackend() && isUuid(itemId)) {
+          const staffId = get().staffSession?.id;
+          void apiMutate(
+            "/api/orders",
+            "PATCH",
+            {
+              itemId,
+              status: newStatus,
+              staffId: isUuid(staffId) ? staffId : undefined,
+            },
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       // Cancel single order item enforcing finite state machine
@@ -390,6 +505,22 @@ export const useRestaurantStore = create<RestaurantStore>()(
         });
 
         broadcastEvent("ITEM_CANCELLED", { ticketId, itemId });
+
+        if (canCallBackend() && isUuid(itemId)) {
+          const staffId = get().staffSession?.id;
+          void apiMutate(
+            "/api/orders",
+            "PATCH",
+            {
+              itemId,
+              status: "CANCELLED",
+              cancelReason: reason || "Cancelled by guest",
+              staffId: isUuid(staffId) ? staffId : undefined,
+            },
+            () => void get().syncFromServer()
+          );
+        }
+
         return { allowed: true };
       },
 
@@ -431,6 +562,22 @@ export const useRestaurantStore = create<RestaurantStore>()(
         });
 
         broadcastEvent("TICKET_VOIDED", { ticketId, reason });
+
+        if (canCallBackend() && isUuid(ticketId)) {
+          const staffId = get().staffSession?.id;
+          void apiMutate(
+            "/api/orders",
+            "PATCH",
+            {
+              ticketId,
+              action: "VOID",
+              cancelReason: reason.trim(),
+              staffId: isUuid(staffId) ? staffId : undefined,
+            },
+            () => void get().syncFromServer()
+          );
+        }
+
         return { allowed: true };
       },
 
@@ -459,10 +606,27 @@ export const useRestaurantStore = create<RestaurantStore>()(
 
         soundPlayer.playChime();
         broadcastEvent("TICKET_READY", { ticketId, tableNumber: tableNum });
+
+        if (canCallBackend() && isUuid(ticketId)) {
+          void apiMutate(
+            "/api/orders",
+            "PATCH",
+            { ticketId, action: "MARK_READY" },
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       // Waiter Marks Table Served
       markTableServed: (tableNumber) => {
+        const ticketsToServe = get().orders.filter(
+          (o) =>
+            o.tableNumber === tableNumber &&
+            o.overallStatus !== "CANCELLED" &&
+            o.overallStatus !== "SERVED" &&
+            isUuid(o.id)
+        );
+
         set((state) => ({
           tables: state.tables.map((t) =>
             t.tableNumber === tableNumber ? { ...t, status: "DINING" } : t
@@ -476,10 +640,23 @@ export const useRestaurantStore = create<RestaurantStore>()(
 
         soundPlayer.playChime();
         broadcastEvent("TABLE_SERVED", { tableNumber });
+
+        if (canCallBackend() && ticketsToServe.length > 0) {
+          void Promise.all(
+            ticketsToServe.map((t) =>
+              fetch("/api/orders", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ticketId: t.id, action: "SERVE" }),
+              })
+            )
+          ).finally(() => void get().syncFromServer());
+        }
       },
 
       // Mark Table Free & Clean
       markTableFree: (tableNumber) => {
+        const tableInfo = get().tables.find((t) => t.tableNumber === tableNumber);
         set((state) => ({
           tables: state.tables.map((t) =>
             t.tableNumber === tableNumber
@@ -491,6 +668,15 @@ export const useRestaurantStore = create<RestaurantStore>()(
         }));
 
         broadcastEvent("TABLE_FREED", { tableNumber });
+
+        if (canCallBackend() && tableInfo?.token) {
+          void apiMutate(
+            `/api/tables/${encodeURIComponent(tableInfo.token)}`,
+            "PATCH",
+            { action: "CLOSE_SESSION" },
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       // Create Service Alert (Water, Waiter, Bill, Cutlery)
@@ -513,6 +699,15 @@ export const useRestaurantStore = create<RestaurantStore>()(
 
         soundPlayer.playChime();
         broadcastEvent("SERVICE_ALERT_CREATED", newAlert);
+
+        if (canCallBackend()) {
+          void apiMutate(
+            "/api/service-requests",
+            "POST",
+            { tableNumber, type },
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       // Resolve Service Alert
@@ -522,6 +717,15 @@ export const useRestaurantStore = create<RestaurantStore>()(
         }));
 
         broadcastEvent("SERVICE_ALERT_RESOLVED", { alertId });
+
+        if (canCallBackend() && isUuid(alertId)) {
+          void apiMutate(
+            "/api/service-requests",
+            "PATCH",
+            { alertId, status: "RESOLVED" },
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       // Settle Bill (preserves optional exact integer breakdown when provided)
@@ -558,6 +762,21 @@ export const useRestaurantStore = create<RestaurantStore>()(
         }));
 
         broadcastEvent("BILL_SETTLED", newRecord);
+
+        if (canCallBackend()) {
+          void apiMutate(
+            "/api/bills/settle",
+            "POST",
+            {
+              tableNumber,
+              paymentMethod,
+              applyServiceCharge: serviceChargePaise > 0,
+              staffPin: "1234",
+            },
+            () => void get().syncFromServer()
+          );
+        }
+
         return invoiceId;
       },
 
@@ -569,6 +788,27 @@ export const useRestaurantStore = create<RestaurantStore>()(
         };
         set((state) => ({ menuItems: [created, ...state.menuItems] }));
         broadcastEvent("MENU_UPDATED", { action: "ADD", id: created.id });
+
+        if (canCallBackend()) {
+          void apiMutate(
+            "/api/menu",
+            "POST",
+            {
+              categoryId: item.categoryId,
+              name: item.name,
+              description: item.description,
+              pricePaise: item.pricePaise,
+              taxPercent: item.taxPercent,
+              isVeg: item.isVeg,
+              isAvailable: item.isAvailable,
+              badge: item.badge,
+              prepTimeMinutes: item.prepTimeMinutes,
+              imageUrl: item.imageUrl,
+            },
+            () => void get().syncFromServer()
+          );
+        }
+
         return created;
       },
 
@@ -577,6 +817,15 @@ export const useRestaurantStore = create<RestaurantStore>()(
           menuItems: state.menuItems.map((m) => (m.id === id ? { ...m, ...updates } : m)),
         }));
         broadcastEvent("MENU_UPDATED", { action: "UPDATE", id });
+
+        if (canCallBackend() && isUuid(id)) {
+          void apiMutate(
+            "/api/menu",
+            "PATCH",
+            { id, ...updates },
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       deleteMenuItem: (id) => {
@@ -584,15 +833,36 @@ export const useRestaurantStore = create<RestaurantStore>()(
           menuItems: state.menuItems.filter((m) => m.id !== id),
         }));
         broadcastEvent("MENU_UPDATED", { action: "DELETE", id });
+
+        if (canCallBackend() && isUuid(id)) {
+          void apiMutate(
+            `/api/menu?id=${encodeURIComponent(id)}`,
+            "DELETE",
+            undefined,
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       toggleMenuItemStock: (id) => {
+        const current = get().menuItems.find((m) => m.id === id);
+        const nextAvail = current ? !current.isAvailable : true;
+
         set((state) => ({
           menuItems: state.menuItems.map((m) =>
-            m.id === id ? { ...m, isAvailable: !m.isAvailable } : m
+            m.id === id ? { ...m, isAvailable: nextAvail } : m
           ),
         }));
         broadcastEvent("MENU_UPDATED", { action: "STOCK_TOGGLED", id });
+
+        if (canCallBackend() && isUuid(id)) {
+          void apiMutate(
+            "/api/menu",
+            "PATCH",
+            { id, isAvailable: nextAvail },
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       addCategory: (name, icon = "🍽️") => {
@@ -603,6 +873,16 @@ export const useRestaurantStore = create<RestaurantStore>()(
         };
         set((state) => ({ categories: [...state.categories, created] }));
         broadcastEvent("CATEGORIES_UPDATED", { action: "ADD", id: created.id });
+
+        if (canCallBackend()) {
+          void apiMutate(
+            "/api/categories",
+            "POST",
+            { name: created.name, icon: created.icon },
+            () => void get().syncFromServer()
+          );
+        }
+
         return created;
       },
 
@@ -611,6 +891,15 @@ export const useRestaurantStore = create<RestaurantStore>()(
           categories: state.categories.filter((c) => c.id !== id),
         }));
         broadcastEvent("CATEGORIES_UPDATED", { action: "DELETE", id });
+
+        if (canCallBackend() && isUuid(id)) {
+          void apiMutate(
+            `/api/categories?id=${encodeURIComponent(id)}`,
+            "DELETE",
+            undefined,
+            () => void get().syncFromServer()
+          );
+        }
       },
 
       // Staff Terminal Session Actions
@@ -623,13 +912,22 @@ export const useRestaurantStore = create<RestaurantStore>()(
         return found;
       },
 
+      setStaffSession: (session) => {
+        set({ staffSession: session });
+        broadcastEvent("STAFF_LOGIN", { role: session?.role || null });
+      },
+
       logoutStaff: () => {
         set({ staffSession: null });
         broadcastEvent("STAFF_LOGOUT");
       },
 
-      // Reset Demo State back to pristine initial seed
+      // Reset Demo State (in Supabase mode, refreshes live snapshot instead of wiping cloud data)
       resetDemoState: () => {
+        if (canCallBackend() && get().dataMode === "SUPABASE") {
+          void get().syncFromServer();
+          return;
+        }
         set({ ...createInitialState(), staffSession: null });
         if (typeof window !== "undefined") {
           localStorage.removeItem("hema_restaurant_storage");
@@ -638,11 +936,13 @@ export const useRestaurantStore = create<RestaurantStore>()(
         broadcastEvent("RESET_STATE");
       },
 
-      // Cross-Tab Event Sync Hook
+      // Cross-Tab + Supabase Cloud Realtime Event Sync Hook
       initBroadcastSync: () => {
         if (typeof window === "undefined") return () => {};
 
         const rehydrateFromStorage = () => {
+          // Avoid overwriting live cloud snapshot with stale local storage when Supabase mode is active
+          if (get().dataMode === "SUPABASE") return;
           const raw = localStorage.getItem("hema_restaurant_storage");
           if (!raw) return;
           try {
@@ -671,9 +971,54 @@ export const useRestaurantStore = create<RestaurantStore>()(
         broadcastChannel?.addEventListener("message", rehydrateFromStorage);
         window.addEventListener("storage", handleStorage);
 
+        // Live Supabase Cloud Snapshot & Realtime WebSocket Subscription
+        let subscribedCloud = false;
+        if (isSupabaseConfigured) {
+          subscribedCloud = true;
+          void get().syncFromServer();
+
+          activeRealtimeRefCount += 1;
+          if (!activeRealtimeChannel) {
+            const tables = [
+              "orders",
+              "order_items",
+              "service_requests",
+              "table_sessions",
+              "bills",
+              "menu_items",
+              "categories",
+            ];
+            let channel = supabase.channel("hema_live_sync");
+            for (const table of tables) {
+              channel = channel.on(
+                "postgres_changes",
+                { event: "*", schema: "public", table },
+                (payload) => {
+                  if (
+                    payload.eventType === "INSERT" &&
+                    (table === "orders" || table === "service_requests")
+                  ) {
+                    soundPlayer.playChime();
+                  }
+                  scheduleRealtimeSync(() => get().syncFromServer());
+                }
+              );
+            }
+            activeRealtimeChannel = channel.subscribe();
+          }
+        }
+
         return () => {
           broadcastChannel?.removeEventListener("message", rehydrateFromStorage);
           window.removeEventListener("storage", handleStorage);
+
+          if (subscribedCloud) {
+            activeRealtimeRefCount = Math.max(0, activeRealtimeRefCount - 1);
+            if (activeRealtimeRefCount === 0 && activeRealtimeChannel) {
+              void supabase.removeChannel(activeRealtimeChannel);
+              activeRealtimeChannel = null;
+            }
+          }
         };
       },
     }),
