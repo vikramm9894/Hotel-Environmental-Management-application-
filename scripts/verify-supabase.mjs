@@ -153,9 +153,9 @@ async function main() {
   print.header("CHECKING SEED DATA HEALTH");
 
   try {
-    const { data: restaurants } = await supabase.from("restaurants").select("name, slug").limit(1);
+    const { data: restaurants } = await supabase.from("restaurants").select("name, gstin").limit(1);
     if (restaurants && restaurants.length > 0) {
-      print.success(`Restaurant loaded: ${colors.bold}${restaurants[0].name}${colors.reset} (${restaurants[0].slug})`);
+      print.success(`Restaurant loaded: ${colors.bold}${restaurants[0].name}${colors.reset} (GSTIN: ${restaurants[0].gstin || "N/A"})`);
     } else {
       print.warn("Table 'restaurants' is empty. Please run supabase/seed.sql");
     }

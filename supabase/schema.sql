@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS order_items (
 CREATE TABLE IF NOT EXISTS service_requests (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     session_id UUID REFERENCES table_sessions(id) ON DELETE CASCADE,
-    type TEXT CHECK (type IN ('CALL_WAITER', 'WATER', 'BILL', 'CUTLERY')) NOT NULL,
+    type TEXT CHECK (type IN ('WAITER', 'CALL_WAITER', 'WATER', 'BILL', 'CUTLERY')) NOT NULL,
     status TEXT CHECK (status IN ('PENDING', 'ACKNOWLEDGED', 'RESOLVED')) DEFAULT 'PENDING',
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -142,63 +142,109 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 -- ==============================================================================
--- 📡 SUPABASE REALTIME ENABLEMENT
--- Enables instant live event broadcasts for KDS and Waiter screens
+-- 📡 SUPABASE REALTIME ENABLEMENT (Idempotent)
+-- Enables instant live event broadcasts for Customer, KDS, Waiter, and Admin
 -- ==============================================================================
-ALTER PUBLICATION supabase_realtime ADD TABLE orders;
-ALTER PUBLICATION supabase_realtime ADD TABLE order_items;
-ALTER PUBLICATION supabase_realtime ADD TABLE service_requests;
-ALTER PUBLICATION supabase_realtime ADD TABLE table_sessions;
+DO $$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['orders', 'order_items', 'service_requests', 'table_sessions', 'tables', 'bills', 'menu_items', 'categories']
+    LOOP
+        BEGIN
+            EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE %I', tbl);
+        EXCEPTION WHEN duplicate_object THEN
+            NULL;
+        END;
+    END LOOP;
+END $$;
 
 -- ==============================================================================
--- 🔒 ROW LEVEL SECURITY (RLS) POLICIES
+-- 🔒 ROW LEVEL SECURITY (RLS) POLICIES (Idempotent)
 -- ==============================================================================
 ALTER TABLE restaurants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tables ENABLE ROW LEVEL SECURITY;
-ALTER TABLE menu_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE staff ENABLE ROW LEVEL SECURITY;
+ALTER TABLE table_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE menu_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE service_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bills ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 
--- Allow public read of active restaurants, tables, categories & available menu items
+-- Restaurants & Tables
+DROP POLICY IF EXISTS "Public Read Restaurants" ON restaurants;
 CREATE POLICY "Public Read Restaurants" ON restaurants FOR SELECT USING (is_active = TRUE);
-CREATE POLICY "Public Read Tables" ON tables FOR SELECT USING (TRUE);
-CREATE POLICY "Public Read Categories" ON categories FOR SELECT USING (TRUE);
-CREATE POLICY "Public Read Menu Items" ON menu_items FOR SELECT USING (is_available = TRUE);
 
--- Allow public insert/read of orders and service requests for dining guests
+DROP POLICY IF EXISTS "Public Read Tables" ON tables;
+CREATE POLICY "Public Read Tables" ON tables FOR SELECT USING (TRUE);
+
+-- Categories & Menu Items (Read + Admin Catalog Management)
+DROP POLICY IF EXISTS "Public Read Categories" ON categories;
+CREATE POLICY "Public Read Categories" ON categories FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Staff Manage Categories" ON categories;
+CREATE POLICY "Staff Manage Categories" ON categories FOR ALL USING (TRUE) WITH CHECK (TRUE);
+
+DROP POLICY IF EXISTS "Public Read Menu Items" ON menu_items;
+CREATE POLICY "Public Read Menu Items" ON menu_items FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Staff Manage Menu Items" ON menu_items;
+CREATE POLICY "Staff Manage Menu Items" ON menu_items FOR ALL USING (TRUE) WITH CHECK (TRUE);
+
+-- Orders & Order Items
+DROP POLICY IF EXISTS "Guests Insert Orders" ON orders;
 CREATE POLICY "Guests Insert Orders" ON orders FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Guests Read Orders" ON orders;
 CREATE POLICY "Guests Read Orders" ON orders FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Staff Update Orders" ON orders;
 CREATE POLICY "Staff Update Orders" ON orders FOR UPDATE USING (TRUE);
 
+DROP POLICY IF EXISTS "Guests Insert Order Items" ON order_items;
 CREATE POLICY "Guests Insert Order Items" ON order_items FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Guests Read Order Items" ON order_items;
 CREATE POLICY "Guests Read Order Items" ON order_items FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Staff Update Order Items" ON order_items;
 CREATE POLICY "Staff Update Order Items" ON order_items FOR UPDATE USING (TRUE);
 
+-- Service Requests
+DROP POLICY IF EXISTS "Guests Insert Service Requests" ON service_requests;
 CREATE POLICY "Guests Insert Service Requests" ON service_requests FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Guests Read Service Requests" ON service_requests;
 CREATE POLICY "Guests Read Service Requests" ON service_requests FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Staff Update Service Requests" ON service_requests;
 CREATE POLICY "Staff Update Service Requests" ON service_requests FOR UPDATE USING (TRUE);
 
--- Table Sessions policies
+-- Table Sessions
+DROP POLICY IF EXISTS "Guests Read Table Sessions" ON table_sessions;
 CREATE POLICY "Guests Read Table Sessions" ON table_sessions FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Guests Insert Table Sessions" ON table_sessions;
 CREATE POLICY "Guests Insert Table Sessions" ON table_sessions FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Staff Update Table Sessions" ON table_sessions;
 CREATE POLICY "Staff Update Table Sessions" ON table_sessions FOR UPDATE USING (TRUE);
 
--- Bills & Payments policies
+-- Bills & Payments
+DROP POLICY IF EXISTS "Public Read Bills" ON bills;
 CREATE POLICY "Public Read Bills" ON bills FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Staff Insert Bills" ON bills;
 CREATE POLICY "Staff Insert Bills" ON bills FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Staff Update Bills" ON bills;
 CREATE POLICY "Staff Update Bills" ON bills FOR UPDATE USING (TRUE);
 
+DROP POLICY IF EXISTS "Staff Read Payments" ON payments;
 CREATE POLICY "Staff Read Payments" ON payments FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS "Staff Insert Payments" ON payments;
 CREATE POLICY "Staff Insert Payments" ON payments FOR INSERT WITH CHECK (TRUE);
 
 -- Staff PIN verification read
+DROP POLICY IF EXISTS "Staff Read Login" ON staff;
 CREATE POLICY "Staff Read Login" ON staff FOR SELECT USING (TRUE);
 
 -- Audit logs
+DROP POLICY IF EXISTS "Staff Insert Audit Logs" ON audit_logs;
 CREATE POLICY "Staff Insert Audit Logs" ON audit_logs FOR INSERT WITH CHECK (TRUE);
+DROP POLICY IF EXISTS "Staff Read Audit Logs" ON audit_logs;
 CREATE POLICY "Staff Read Audit Logs" ON audit_logs FOR SELECT USING (TRUE);
 
 -- ==============================================================================
@@ -309,6 +355,8 @@ BEGIN
         END IF;
     ELSIF v_current_status = 'PLACED' AND p_new_status NOT IN ('ACCEPTED', 'COOKING', 'CANCELLED') THEN
         RAISE EXCEPTION 'Invalid transition from PLACED to %', p_new_status;
+    ELSIF v_current_status = 'ACCEPTED' AND p_new_status NOT IN ('COOKING', 'CANCELLED') THEN
+        RAISE EXCEPTION 'Invalid transition from ACCEPTED to %', p_new_status;
     ELSIF v_current_status = 'COOKING' AND p_new_status NOT IN ('READY', 'CANCELLED') THEN
         RAISE EXCEPTION 'Invalid transition from COOKING to %', p_new_status;
     ELSIF v_current_status = 'READY' AND p_new_status NOT IN ('SERVED', 'CANCELLED') THEN
@@ -393,6 +441,136 @@ BEGIN
         'amount_paise', v_bill.total_amount_paise,
         'verified_by', v_staff.name,
         'status', 'PAID'
+    );
+END;
+$$;
+
+-- 4. Bill Generation Engine (Sequential GST Invoice + Voluntary CCPA Service Charge)
+CREATE OR REPLACE FUNCTION rpc_create_bill(
+    p_session_id UUID,
+    p_apply_service_charge BOOLEAN DEFAULT FALSE
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_existing_bill RECORD;
+    v_subtotal_paise INT := 0;
+    v_tax_paise INT := 0;
+    v_service_percent INT := 0;
+    v_service_charge_paise INT := 0;
+    v_total_paise INT := 0;
+    v_invoice_seq INT;
+    v_invoice_number TEXT;
+    v_bill_id UUID;
+BEGIN
+    -- Calculate fresh totals from all non-cancelled order items in this session
+    SELECT
+        COALESCE(SUM(oi.price_snapshot_paise * oi.quantity), 0),
+        COALESCE(SUM(ROUND((oi.price_snapshot_paise * oi.quantity * oi.tax_percent_snapshot)::NUMERIC / 100)::INT), 0)
+    INTO v_subtotal_paise, v_tax_paise
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    WHERE o.session_id = p_session_id
+      AND oi.status <> 'CANCELLED';
+
+    IF v_subtotal_paise = 0 THEN
+        RAISE EXCEPTION 'No billable items found for session %', p_session_id;
+    END IF;
+
+    -- Fetch voluntary service charge percentage from restaurant config
+    IF p_apply_service_charge THEN
+        SELECT COALESCE(r.service_charge_percent, 5)
+        INTO v_service_percent
+        FROM table_sessions ts
+        JOIN tables t ON t.id = ts.table_id
+        JOIN restaurants r ON r.id = t.restaurant_id
+        WHERE ts.id = p_session_id;
+
+        v_service_charge_paise := ROUND((v_subtotal_paise * COALESCE(v_service_percent, 5))::NUMERIC / 100)::INT;
+    END IF;
+
+    v_total_paise := v_subtotal_paise + v_tax_paise + v_service_charge_paise;
+
+    -- Reuse existing UNPAID bill for this session if present, otherwise create sequential invoice
+    SELECT id, invoice_number INTO v_existing_bill
+    FROM bills
+    WHERE session_id = p_session_id AND status = 'UNPAID'
+    ORDER BY created_at DESC
+    LIMIT 1;
+
+    IF FOUND THEN
+        UPDATE bills
+        SET subtotal_paise = v_subtotal_paise,
+            tax_amount_paise = v_tax_paise,
+            service_charge_paise = v_service_charge_paise,
+            total_amount_paise = v_total_paise
+        WHERE id = v_existing_bill.id;
+
+        v_bill_id := v_existing_bill.id;
+        v_invoice_number := v_existing_bill.invoice_number;
+    ELSE
+        SELECT COUNT(*) + 1 INTO v_invoice_seq FROM bills;
+        v_invoice_number := 'INV-' || TO_CHAR(NOW(), 'YYYYMM') || '-' || LPAD(v_invoice_seq::TEXT, 4, '0');
+
+        INSERT INTO bills (
+            session_id,
+            invoice_number,
+            subtotal_paise,
+            tax_amount_paise,
+            service_charge_paise,
+            total_amount_paise,
+            status
+        ) VALUES (
+            p_session_id,
+            v_invoice_number,
+            v_subtotal_paise,
+            v_tax_paise,
+            v_service_charge_paise,
+            v_total_paise,
+            'UNPAID'
+        )
+        RETURNING id INTO v_bill_id;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'bill_id', v_bill_id,
+        'invoice_number', v_invoice_number,
+        'subtotal_paise', v_subtotal_paise,
+        'tax_amount_paise', v_tax_paise,
+        'service_charge_paise', v_service_charge_paise,
+        'total_amount_paise', v_total_paise,
+        'status', 'UNPAID'
+    );
+END;
+$$;
+
+-- 5. Staff Terminal PIN Verification RPC
+CREATE OR REPLACE FUNCTION rpc_verify_staff_pin(p_pin TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_staff RECORD;
+BEGIN
+    SELECT id, name, role INTO v_staff
+    FROM staff
+    WHERE pin_code = p_pin
+    LIMIT 1;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('valid', FALSE);
+    END IF;
+
+    RETURN jsonb_build_object(
+        'valid', TRUE,
+        'staff', jsonb_build_object(
+            'id', v_staff.id,
+            'name', v_staff.name,
+            'role', v_staff.role
+        )
     );
 END;
 $$;
