@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Info } from "lucide-react";
-import { useCartStore } from "@/store/useCartStore";
+import { useCartStore, EMPTY_CART_ITEMS } from "@/store/useCartStore";
 import { useRestaurantStore } from "@/store/useRestaurantStore";
 import { formatRupee } from "@/lib/money";
 import { FoodVegBadge } from "./FoodVegBadge";
@@ -17,31 +17,35 @@ interface CartDrawerProps {
 
 export function CartDrawer({ isOpen, onClose, tableToken, tableNumber }: CartDrawerProps) {
   const router = useRouter();
-  const { items, updateQuantity, removeItem, clearCart, getSubtotalPaise, getGSTPaise, getTotalPaise } = useCartStore();
+  const items = useCartStore((s) => s.cartsByTable[tableToken] ?? EMPTY_CART_ITEMS);
+  const { updateQuantity, clearCart, getSubtotalPaise, getGSTPaise, getTotalPaise } = useCartStore();
   const [cookingNotes, setCookingNotes] = useState("");
   const [applyServiceCharge, setApplyServiceCharge] = useState(false);
   const [isPlacing, setIsPlacing] = useState(false);
 
   if (!isOpen) return null;
 
-  const subtotalPaise = getSubtotalPaise();
-  const gstPaise = getGSTPaise();
-  const totalPaise = getTotalPaise(applyServiceCharge, 5);
+  const subtotalPaise = getSubtotalPaise(tableToken);
+  const gstPaise = getGSTPaise(tableToken);
+  const totalPaise = getTotalPaise(applyServiceCharge, 5, tableToken);
 
   const handlePlaceOrder = () => {
     if (items.length === 0) return;
     setIsPlacing(true);
 
-    // Place order in shared restaurant store (real-time broadcast to KDS & Waiter)
-    const token = useRestaurantStore.getState().placeOrder(tableNumber, items);
+    // Place order with cooking notes forwarded into Kitchen KDS
+    const token = useRestaurantStore
+      .getState()
+      .placeOrder(tableNumber, items, cookingNotes);
 
     setTimeout(() => {
       setIsPlacing(false);
-      clearCart();
+      setCookingNotes("");
+      clearCart(tableToken);
       onClose();
       // Navigate to Live Order Status Tracker
       router.push(`/table/${tableToken}/status?order=${token}`);
-    }, 500);
+    }, 350);
   };
 
   return (
@@ -101,14 +105,14 @@ export function CartDrawer({ isOpen, onClose, tableToken, tableNumber }: CartDra
                     {/* Stepper */}
                     <div className="flex items-center bg-slate-100 rounded-lg p-0.5">
                       <button
-                        onClick={() => updateQuantity(item.id, quantity - 1)}
+                        onClick={() => updateQuantity(item.id, quantity - 1, tableToken)}
                         className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white text-slate-700 transition-colors"
                       >
                         {quantity === 1 ? <Trash2 className="w-3.5 h-3.5 text-rose-500" /> : <Minus className="w-3.5 h-3.5" />}
                       </button>
                       <span className="w-6 text-center font-bold text-xs text-slate-800">{quantity}</span>
                       <button
-                        onClick={() => updateQuantity(item.id, quantity + 1)}
+                        onClick={() => updateQuantity(item.id, quantity + 1, tableToken)}
                         className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-white text-slate-700 transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />

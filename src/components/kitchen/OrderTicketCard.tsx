@@ -8,8 +8,11 @@ export interface KitchenOrderItem {
   id: string;
   name: string;
   quantity: number;
+  pricePaise?: number;
+  taxPercent?: number;
   notes?: string;
-  status: "NEW" | "COOKING" | "READY";
+  status: "NEW" | "COOKING" | "READY" | "CANCELLED";
+  cancelledReason?: string;
 }
 
 export interface KitchenTicket {
@@ -18,7 +21,7 @@ export interface KitchenTicket {
   tableNumber: number;
   placedAt: Date;
   items: KitchenOrderItem[];
-  overallStatus: "NEW" | "COOKING" | "READY" | "SERVED";
+  overallStatus: "NEW" | "COOKING" | "READY" | "SERVED" | "CANCELLED";
 }
 
 interface OrderTicketCardProps {
@@ -60,13 +63,17 @@ export function OrderTicketCard({
       ? "bg-amber-100 text-amber-800 border-amber-300 animate-pulse"
       : "bg-rose-100 text-rose-800 border-rose-300 font-extrabold animate-bounce";
 
-  const allReady = ticket.items.every((it) => it.status === "READY");
-  const isCooking = ticket.items.some((it) => it.status === "COOKING") && !allReady;
+  const activeItems = ticket.items.filter((it) => it.status !== "CANCELLED");
+  const allCancelled = ticket.overallStatus === "CANCELLED" || activeItems.length === 0;
+  const allReady = !allCancelled && activeItems.every((it) => it.status === "READY");
+  const isCooking = !allCancelled && activeItems.some((it) => it.status === "COOKING") && !allReady;
 
   return (
     <div
       className={`rounded-3xl border-2 shadow-lg transition-all flex flex-col justify-between overflow-hidden bg-white ${
-        allReady
+        allCancelled
+          ? "border-rose-300 opacity-75"
+          : allReady
           ? "border-emerald-500 ring-2 ring-emerald-500/20"
           : isCooking
           ? "border-amber-400"
@@ -112,7 +119,7 @@ export function OrderTicketCard({
               <div>
                 <h4
                   className={`font-bold text-sm leading-tight ${
-                    item.status === "READY"
+                    item.status === "READY" || item.status === "CANCELLED"
                       ? "line-through text-slate-400"
                       : "text-slate-900"
                   }`}
@@ -124,11 +131,22 @@ export function OrderTicketCard({
                     Note: {item.notes}
                   </p>
                 )}
+                {item.status === "CANCELLED" && item.cancelledReason && (
+                  <p className="text-[10px] font-semibold text-rose-500 mt-0.5">
+                    Voided: {item.cancelledReason}
+                  </p>
+                )}
               </div>
             </div>
 
             {/* Individual Item Status Button */}
             <div className="shrink-0">
+              {item.status === "CANCELLED" && (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 px-2 py-1 rounded-lg">
+                  <XCircle className="w-3.5 h-3.5" />
+                  Void
+                </span>
+              )}
               {item.status === "NEW" && (
                 <button
                   onClick={() => onUpdateItemStatus(ticket.id, item.id, "COOKING")}
@@ -163,15 +181,25 @@ export function OrderTicketCard({
 
       {/* Ticket Footer Actions */}
       <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center gap-2">
-        <button
-          onClick={() => onVoidTicket(ticket.id)}
-          className="p-2 text-slate-400 hover:text-rose-600 rounded-xl hover:bg-rose-50 transition-colors"
-          title="Void / Cancel Order"
-        >
-          <XCircle className="w-4 h-4" />
-        </button>
+        {!allCancelled && ticket.overallStatus !== "SERVED" && (
+          <button
+            onClick={() => onVoidTicket(ticket.id)}
+            className="p-2 text-slate-400 hover:text-rose-600 rounded-xl hover:bg-rose-50 transition-colors"
+            title="Void / Cancel Order with Reason"
+          >
+            <XCircle className="w-4 h-4" />
+          </button>
+        )}
 
-        {allReady ? (
+        {allCancelled ? (
+          <div className="flex-1 py-2 text-center text-xs font-extrabold text-rose-600 bg-rose-50 rounded-xl">
+            Ticket Voided / Cancelled
+          </div>
+        ) : ticket.overallStatus === "SERVED" ? (
+          <div className="flex-1 py-2 text-center text-xs font-extrabold text-emerald-700 bg-emerald-50 rounded-xl">
+            Delivered & Served
+          </div>
+        ) : allReady ? (
           <button
             onClick={() => onMarkTicketReady(ticket.id)}
             className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 active:scale-98 transition-all"

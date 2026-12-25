@@ -1,24 +1,44 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Search, Bell, ShoppingBag, ArrowRight, Sparkles, ChefHat } from "lucide-react";
-import { MOCK_RESTAURANT, MOCK_CATEGORIES, MOCK_MENU_ITEMS, MOCK_TABLES } from "@/lib/mockData";
+import { Search, Bell, ShoppingBag, ArrowRight, ChefHat, Receipt } from "lucide-react";
+import { MOCK_RESTAURANT, MOCK_TABLES } from "@/lib/mockData";
 import { MenuItemCard } from "@/components/customer/MenuItemCard";
 import { CartDrawer } from "@/components/customer/CartDrawer";
 import { CallWaiterModal } from "@/components/customer/CallWaiterModal";
-import { useCartStore } from "@/store/useCartStore";
+import { useCartStore, EMPTY_CART_ITEMS } from "@/store/useCartStore";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
+import { getOrdersForTable } from "@/lib/billing";
 import { formatRupee } from "@/lib/money";
 
 export default function CustomerMenuPage() {
   const params = useParams();
   const token = (params?.token as string) || "tbl-token-2";
 
+  const { tables, menuItems, categories, orders, initBroadcastSync } = useRestaurantStore();
+  const initCartBroadcastSync = useCartStore((s) => s.initCartBroadcastSync);
+  const cartItems = useCartStore((s) => s.cartsByTable[token] ?? EMPTY_CART_ITEMS);
+
+  useEffect(() => {
+    const cleanupStore = initBroadcastSync();
+    const cleanupCart = initCartBroadcastSync();
+    return () => {
+      cleanupStore();
+      cleanupCart();
+    };
+  }, [initBroadcastSync, initCartBroadcastSync]);
+
   // Find table or default to Table 2
   const table = useMemo(() => {
-    return MOCK_TABLES.find((t) => t.token === token) || MOCK_TABLES[1];
-  }, [token]);
+    return tables.find((t) => t.token === token) || MOCK_TABLES[1];
+  }, [tables, token]);
+
+  const activeOrders = useMemo(
+    () => getOrdersForTable(orders, table.tableNumber),
+    [orders, table.tableNumber]
+  );
 
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const [vegFilter, setVegFilter] = useState<"ALL" | "VEG" | "NON_VEG">("ALL");
@@ -26,13 +46,12 @@ export default function CustomerMenuPage() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCallWaiterOpen, setIsCallWaiterOpen] = useState(false);
 
-  const { getItemCount, getTotalPaise } = useCartStore();
-  const itemCount = getItemCount();
-  const totalPaise = getTotalPaise();
+  const itemCount = cartItems.reduce((acc, ci) => acc + ci.quantity, 0);
+  const totalPaise = cartItems.reduce((acc, ci) => acc + ci.item.pricePaise * ci.quantity, 0);
 
-  // Filtered Menu Items
+  // Filtered Menu Items (synced live with Admin Menu Manager)
   const filteredItems = useMemo(() => {
-    return MOCK_MENU_ITEMS.filter((item) => {
+    return menuItems.filter((item) => {
       // Category filter
       if (activeCategory !== "all" && item.categoryId !== activeCategory) {
         return false;
@@ -49,7 +68,7 @@ export default function CustomerMenuPage() {
       }
       return true;
     });
-  }, [activeCategory, vegFilter, searchQuery]);
+  }, [menuItems, activeCategory, vegFilter, searchQuery]);
 
   return (
     <div className="min-h-screen bg-slate-50 pb-28">
@@ -72,20 +91,32 @@ export default function CustomerMenuPage() {
           </div>
 
           {/* Quick Actions Header */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={() => setIsCallWaiterOpen(true)}
-              className="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
+              className="px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 transition-colors active:scale-95"
             >
               <Bell className="w-3.5 h-3.5 text-amber-500" />
-              <span>Call Staff</span>
+              <span>Staff</span>
             </button>
             <Link
               href={`/table/${token}/status`}
-              className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+              className="relative p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
               title="Track Active Orders"
             >
               <ChefHat className="w-4 h-4 text-emerald-600" />
+              {activeOrders.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-600 text-white text-[9px] font-black flex items-center justify-center">
+                  {activeOrders.length}
+                </span>
+              )}
+            </Link>
+            <Link
+              href={`/table/${token}/bill`}
+              className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+              title="View Table Bill & Pay"
+            >
+              <Receipt className="w-4 h-4 text-indigo-600" />
             </Link>
           </div>
         </div>
@@ -152,7 +183,7 @@ export default function CustomerMenuPage() {
           >
             🔥 All
           </button>
-          {MOCK_CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat.id}
               onClick={() => setActiveCategory(cat.id)}
@@ -179,7 +210,7 @@ export default function CustomerMenuPage() {
           </div>
         ) : (
           filteredItems.map((item) => (
-            <MenuItemCard key={item.id} item={item} />
+            <MenuItemCard key={item.id} item={item} tableToken={token} />
           ))
         )}
       </main>

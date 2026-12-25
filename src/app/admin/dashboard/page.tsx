@@ -3,15 +3,20 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { LayoutDashboard, TrendingUp, Users, CheckCircle2, QrCode, ArrowLeft, DollarSign, Wallet, CreditCard, Banknote, Printer, UtensilsCrossed } from "lucide-react";
-import { MOCK_RESTAURANT, MOCK_TABLES } from "@/lib/mockData";
+import { MOCK_RESTAURANT } from "@/lib/mockData";
 import { formatRupee } from "@/lib/money";
 import { useRestaurantStore } from "@/store/useRestaurantStore";
+import { StaffAuthBar } from "@/components/auth/StaffAuthBar";
 
 export default function ManagerDashboardPage() {
   const [activeTab, setActiveTab] = useState<"OVERVIEW" | "QR_CODES">("OVERVIEW");
+  const [originUrl, setOriginUrl] = useState("http://localhost:3000");
   const { tables, settledBills, initBroadcastSync } = useRestaurantStore();
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      setOriginUrl(window.location.origin);
+    }
     const cleanup = initBroadcastSync();
     return () => cleanup();
   }, [initBroadcastSync]);
@@ -61,7 +66,8 @@ export default function ManagerDashboardPage() {
         </div>
 
         {/* Navigation Tabs & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <StaffAuthBar variant="dark" />
           <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-2xl border border-slate-800">
             <button
               onClick={() => setActiveTab("OVERVIEW")}
@@ -191,7 +197,9 @@ export default function ManagerDashboardPage() {
                 <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-300">
                   Recent Restaurant Orders & Invoices
                 </h2>
-                <span className="text-xs text-slate-400">Showing last 5 completed</span>
+                <span className="text-xs text-slate-400">
+                  Showing last {recentBills.length} completed
+                </span>
               </div>
 
               <div className="overflow-x-auto">
@@ -233,40 +241,62 @@ export default function ManagerDashboardPage() {
           <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-black text-white">Table QR Codes for Printing</h2>
+                <h2 className="text-lg font-black text-white">Table QR Codes Preview</h2>
                 <p className="text-xs text-slate-400">
-                  Print these QR standees and place them on tables 1 to 10 for customer mobile scanning.
+                  Live scannable links for Tables 1 to 10. Use the A6 Print Studio for custom Wi-Fi standees.
                 </p>
               </div>
-              <button
-                onClick={() => window.print()}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-extrabold text-xs rounded-xl flex items-center gap-2 shadow-md transition-all"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Print Standee Cards</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/admin/tables"
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-700 text-purple-300 font-extrabold text-xs rounded-xl border border-purple-500/30 flex items-center gap-2 transition-all"
+                >
+                  <QrCode className="w-4 h-4" />
+                  <span>Open A6 Print Studio</span>
+                </Link>
+                <button
+                  onClick={() => window.print()}
+                  className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-extrabold text-xs rounded-xl flex items-center gap-2 shadow-md transition-all"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Quick Print</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {MOCK_TABLES.map((tbl) => (
-                <div
-                  key={tbl.id}
-                  className="bg-white text-slate-900 rounded-2xl p-4 text-center space-y-2.5 shadow-md border border-slate-200"
-                >
-                  <p className="text-[11px] font-extrabold text-rose-600 uppercase tracking-widest">
-                    {MOCK_RESTAURANT.name}
-                  </p>
-                  <div className="w-28 h-28 mx-auto bg-slate-900 rounded-xl p-2 flex items-center justify-center text-white">
-                    <QrCode className="w-20 h-20 text-white" />
-                  </div>
-                  <div className="font-black text-lg text-slate-900 leading-tight">
-                    TABLE {tbl.tableNumber}
-                  </div>
-                  <p className="text-[10px] font-semibold text-slate-400">
-                    Scan to order & pay
-                  </p>
-                </div>
-              ))}
+              {tables.map((tbl) => {
+                const tableUrl = `${originUrl}/table/${tbl.token}`;
+                const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=6&data=${encodeURIComponent(
+                  tableUrl
+                )}`;
+                return (
+                  <Link
+                    key={tbl.id}
+                    href={`/table/${tbl.token}`}
+                    target="_blank"
+                    className="bg-white text-slate-900 rounded-2xl p-4 text-center space-y-2.5 shadow-md border border-slate-200 hover:scale-[1.02] transition-transform"
+                  >
+                    <p className="text-[11px] font-extrabold text-rose-600 uppercase tracking-widest">
+                      {MOCK_RESTAURANT.name}
+                    </p>
+                    <div className="w-28 h-28 mx-auto bg-white rounded-xl p-1 border border-slate-200 flex items-center justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={qrSrc}
+                        alt={`Table ${tbl.tableNumber} QR`}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="font-black text-lg text-slate-900 leading-tight">
+                      TABLE {tbl.tableNumber}
+                    </div>
+                    <p className="text-[10px] font-semibold text-slate-400">
+                      Tap to preview menu ↗
+                    </p>
+                  </Link>
+                );
+              })}
             </div>
           </div>
         )}

@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { KeyRound, X, ShieldCheck, ChefHat, UserCheck, LayoutDashboard } from "lucide-react";
+import { KeyRound, X } from "lucide-react";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 
 interface StaffPinModalProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface StaffPinModalProps {
 
 export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
   const router = useRouter();
+  const loginStaff = useRestaurantStore((s) => s.loginStaff);
   const [pin, setPin] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -35,22 +37,18 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
   };
 
   const validatePin = (inputPin: string) => {
-    if (inputPin === "1234") {
-      // Admin
-      onClose();
-      router.push("/admin/dashboard");
-    } else if (inputPin === "5678") {
-      // Waiter
-      onClose();
-      router.push("/waiter");
-    } else if (inputPin === "9012") {
-      // Kitchen
-      onClose();
-      router.push("/kitchen");
-    } else {
+    const session = loginStaff(inputPin);
+    if (!session) {
       setErrorMsg("Invalid PIN. Try Admin (1234), Waiter (5678), or Kitchen (9012)");
       setPin("");
+      return;
     }
+
+    setPin("");
+    onClose();
+    if (session.role === "ADMIN") router.push("/admin/dashboard");
+    else if (session.role === "WAITER") router.push("/waiter");
+    else if (session.role === "KITCHEN") router.push("/kitchen");
   };
 
   return (

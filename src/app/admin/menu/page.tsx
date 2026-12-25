@@ -1,77 +1,152 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, Plus, Search, Trash2, Edit2, Check, X, Flame, Clock } from "lucide-react";
-import { MOCK_MENU_ITEMS, MOCK_CATEGORIES, MenuItem } from "@/lib/mockData";
+import {
+  ArrowLeft,
+  Plus,
+  Search,
+  Trash2,
+  Edit2,
+  Flame,
+  Clock,
+  FolderKanban,
+  Upload,
+  X,
+} from "lucide-react";
+import { MenuItem } from "@/lib/mockData";
 import { formatRupee } from "@/lib/money";
 import { FoodVegBadge } from "@/components/customer/FoodVegBadge";
+import { StaffAuthBar } from "@/components/auth/StaffAuthBar";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
 
 export default function AdminMenuPage() {
-  const [items, setItems] = useState<MenuItem[]>(MOCK_MENU_ITEMS);
+  const {
+    menuItems,
+    categories,
+    addMenuItem,
+    updateMenuItem,
+    deleteMenuItem,
+    toggleMenuItemStock,
+    addCategory,
+    deleteCategory,
+    initBroadcastSync,
+  } = useRestaurantStore();
+
+  useEffect(() => {
+    const cleanup = initBroadcastSync();
+    return () => cleanup();
+  }, [initBroadcastSync]);
+
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isDishModalOpen, setIsDishModalOpen] = useState(false);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
 
-  // New Dish Form State
-  const [newName, setNewName] = useState("");
-  const [newCategoryId, setNewCategoryId] = useState(MOCK_CATEGORIES[0].id);
-  const [newPriceRupees, setNewPriceRupees] = useState("");
-  const [newDesc, setNewDesc] = useState("");
-  const [newIsVeg, setNewIsVeg] = useState(true);
-  const [newBadge, setNewBadge] = useState("");
-  const [newPrepTime, setNewPrepTime] = useState("15");
-  const [newImageUrl, setNewImageUrl] = useState("");
+  // Category Form State
+  const [catName, setCatName] = useState("");
+  const [catIcon, setCatIcon] = useState("🍲");
+  const [catError, setCatError] = useState("");
 
-  // Toggle Stock Availability
-  const handleToggleStock = (itemId: string) => {
-    setItems((prev) =>
-      prev.map((it) => (it.id === itemId ? { ...it, isAvailable: !it.isAvailable } : it))
-    );
+  // Create / Edit Dish Form State
+  const [dishName, setDishName] = useState("");
+  const [dishCategoryId, setDishCategoryId] = useState(categories[0]?.id || "");
+  const [dishPriceRupees, setDishPriceRupees] = useState("");
+  const [dishDesc, setDishDesc] = useState("");
+  const [dishIsVeg, setDishIsVeg] = useState(true);
+  const [dishBadge, setDishBadge] = useState("");
+  const [dishPrepTime, setDishPrepTime] = useState("15");
+  const [dishImageUrl, setDishImageUrl] = useState("");
+
+  const openCreateModal = () => {
+    setEditingItemId(null);
+    setDishName("");
+    setDishCategoryId(categories[0]?.id || "");
+    setDishPriceRupees("");
+    setDishDesc("");
+    setDishIsVeg(true);
+    setDishBadge("");
+    setDishPrepTime("15");
+    setDishImageUrl("");
+    setIsDishModalOpen(true);
   };
 
-  // Delete Item
-  const handleDeleteItem = (itemId: string) => {
-    setItems((prev) => prev.filter((it) => it.id !== itemId));
+  const openEditModal = (item: MenuItem) => {
+    setEditingItemId(item.id);
+    setDishName(item.name);
+    setDishCategoryId(item.categoryId);
+    setDishPriceRupees(String(Math.round(item.pricePaise / 100)));
+    setDishDesc(item.description);
+    setDishIsVeg(item.isVeg);
+    setDishBadge(item.badge || "");
+    setDishPrepTime(String(item.prepTimeMinutes || 15));
+    setDishImageUrl(item.imageUrl || "");
+    setIsDishModalOpen(true);
   };
 
-  // Add Item
-  const handleSaveNewItem = (e: React.FormEvent) => {
+  const handleImageFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setDishImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveDish = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim() || !newPriceRupees) return;
+    if (!dishName.trim() || !dishPriceRupees) return;
 
-    const pricePaise = Math.round(parseFloat(newPriceRupees) * 100);
-
-    const newItem: MenuItem = {
-      id: `item-custom-${Date.now()}`,
-      categoryId: newCategoryId,
-      name: newName.trim(),
-      description: newDesc.trim() || "Delicious freshly prepared dish.",
+    const pricePaise = Math.round(parseFloat(dishPriceRupees) * 100);
+    const payload = {
+      categoryId: dishCategoryId || categories[0]?.id || "cat-starters",
+      name: dishName.trim(),
+      description: dishDesc.trim() || "Delicious freshly prepared dish.",
       pricePaise,
       taxPercent: 5,
-      isVeg: newIsVeg,
+      isVeg: dishIsVeg,
       isAvailable: true,
-      badge: newBadge.trim() || undefined,
-      prepTimeMinutes: parseInt(newPrepTime) || 15,
+      badge: dishBadge.trim() || undefined,
+      prepTimeMinutes: parseInt(dishPrepTime, 10) || 15,
       imageUrl:
-        newImageUrl.trim() ||
+        dishImageUrl.trim() ||
         "https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=500&auto=format&fit=crop&q=60",
     };
 
-    setItems((prev) => [newItem, ...prev]);
-    setIsAddModalOpen(false);
+    if (editingItemId) {
+      updateMenuItem(editingItemId, payload);
+    } else {
+      addMenuItem(payload);
+    }
 
-    // Reset Form
-    setNewName("");
-    setNewPriceRupees("");
-    setNewDesc("");
-    setNewBadge("");
-    setNewImageUrl("");
+    setIsDishModalOpen(false);
   };
 
-  // Filtered Items
-  const filteredItems = items.filter((it) => {
+  const handleAddCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!catName.trim()) return;
+    addCategory(catName, catIcon);
+    setCatName("");
+    setCatError("");
+  };
+
+  const handleDeleteCategory = (catId: string) => {
+    const hasDishes = menuItems.some((m) => m.categoryId === catId);
+    if (hasDishes) {
+      setCatError("Move or delete dishes in this category first before removing it.");
+      return;
+    }
+    deleteCategory(catId);
+    if (selectedCategory === catId) setSelectedCategory("all");
+    setCatError("");
+  };
+
+  const filteredItems = menuItems.filter((it) => {
     if (selectedCategory !== "all" && it.categoryId !== selectedCategory) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -95,11 +170,15 @@ export default function AdminMenuPage() {
             <h1 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
               Menu & Catalog Manager
             </h1>
-            <p className="text-xs text-slate-400">Manage dishes, prices, and live stock availability</p>
+            <p className="text-xs text-slate-400">
+              Live-synced with Customer Mobile Menu ({menuItems.length} dishes)
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <StaffAuthBar variant="dark" />
+
           <Link
             href="/admin/dashboard"
             className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 transition-colors"
@@ -108,11 +187,19 @@ export default function AdminMenuPage() {
           </Link>
 
           <button
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={() => setIsCategoryModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-300 border border-amber-500/20 flex items-center gap-1.5 transition-colors"
+          >
+            <FolderKanban className="w-4 h-4" />
+            <span>Categories ({categories.length})</span>
+          </button>
+
+          <button
+            onClick={openCreateModal}
             className="px-4 py-2 bg-gradient-to-r from-rose-600 to-orange-500 hover:from-rose-700 hover:to-orange-600 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-rose-600/20 flex items-center gap-1.5 active:scale-95 transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Add New Dish</span>
+            <span>Add New Dish</span>
           </button>
         </div>
       </header>
@@ -131,9 +218,9 @@ export default function AdminMenuPage() {
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              All Dishes ({items.length})
+              All Dishes ({menuItems.length})
             </button>
-            {MOCK_CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 key={cat.id}
                 onClick={() => setSelectedCategory(cat.id)}
@@ -162,7 +249,7 @@ export default function AdminMenuPage() {
           </div>
         </div>
 
-        {/* Dishes Table / Cards */}
+        {/* Dishes Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredItems.map((item) => (
             <div
@@ -170,7 +257,7 @@ export default function AdminMenuPage() {
               className={`p-4 rounded-2xl border transition-all flex flex-col justify-between ${
                 item.isAvailable
                   ? "bg-slate-800/90 border-slate-700/80 shadow-md"
-                  : "bg-slate-800/40 border-slate-800 opacity-60"
+                  : "bg-slate-800/40 border-slate-800 opacity-65"
               }`}
             >
               <div>
@@ -183,6 +270,23 @@ export default function AdminMenuPage() {
                     {formatRupee(item.pricePaise)}
                   </span>
                 </div>
+
+                {item.imageUrl && (
+                  <div className="w-full h-28 rounded-xl overflow-hidden bg-slate-900 mb-2.5 relative">
+                    {item.imageUrl.startsWith("data:") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <Image
+                        src={item.imageUrl}
+                        alt={item.name}
+                        fill
+                        className="object-cover"
+                        sizes="360px"
+                      />
+                    )}
+                  </div>
+                )}
 
                 <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed mb-3">
                   {item.description}
@@ -206,9 +310,8 @@ export default function AdminMenuPage() {
 
               {/* Action Bar */}
               <div className="pt-3 border-t border-slate-700/60 flex items-center justify-between">
-                {/* Stock Toggle Switch */}
                 <button
-                  onClick={() => handleToggleStock(item.id)}
+                  onClick={() => toggleMenuItemStock(item.id)}
                   className={`px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
                     item.isAvailable
                       ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
@@ -223,50 +326,58 @@ export default function AdminMenuPage() {
                   <span>{item.isAvailable ? "In Stock" : "Sold Out"}</span>
                 </button>
 
-                {/* Delete Button */}
-                <button
-                  onClick={() => handleDeleteItem(item.id)}
-                  className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg hover:bg-slate-700 transition-colors"
-                  title="Remove Dish"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => openEditModal(item)}
+                    className="p-1.5 text-slate-400 hover:text-amber-400 rounded-lg hover:bg-slate-700 transition-colors"
+                    title="Edit Dish"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => deleteMenuItem(item.id)}
+                    className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg hover:bg-slate-700 transition-colors"
+                    title="Remove Dish"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
           ))}
         </div>
       </main>
 
-      {/* Add New Dish Modal */}
-      {isAddModalOpen && (
+      {/* Create / Edit Dish Modal */}
+      {isDishModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl space-y-4 text-slate-100">
+          <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl space-y-4 text-slate-100 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="font-extrabold text-base text-white">Add New Dish to Menu</h3>
+              <h3 className="font-extrabold text-base text-white">
+                {editingItemId ? "Edit Menu Dish" : "Add New Dish to Menu"}
+              </h3>
               <button
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => setIsDishModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleSaveNewItem} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSaveDish} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
-                {/* Dish Name */}
                 <div className="space-y-1">
                   <label className="font-bold text-slate-300">Dish Name *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. Crispy Corn Bhel"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
+                    value={dishName}
+                    onChange={(e) => setDishName(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
                   />
                 </div>
 
-                {/* Price in Rupees */}
                 <div className="space-y-1">
                   <label className="font-bold text-slate-300">Price in ₹ *</label>
                   <input
@@ -275,23 +386,22 @@ export default function AdminMenuPage() {
                     step="1"
                     min="1"
                     placeholder="e.g. 220"
-                    value={newPriceRupees}
-                    onChange={(e) => setNewPriceRupees(e.target.value)}
+                    value={dishPriceRupees}
+                    onChange={(e) => setDishPriceRupees(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                {/* Category Dropdown */}
                 <div className="space-y-1">
                   <label className="font-bold text-slate-300">Category</label>
                   <select
-                    value={newCategoryId}
-                    onChange={(e) => setNewCategoryId(e.target.value)}
+                    value={dishCategoryId}
+                    onChange={(e) => setDishCategoryId(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
                   >
-                    {MOCK_CATEGORIES.map((c) => (
+                    {categories.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.icon} {c.name}
                       </option>
@@ -299,15 +409,14 @@ export default function AdminMenuPage() {
                   </select>
                 </div>
 
-                {/* Veg / Non-Veg Toggle */}
                 <div className="space-y-1">
                   <label className="font-bold text-slate-300">Dietary Type</label>
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setNewIsVeg(true)}
+                      onClick={() => setDishIsVeg(true)}
                       className={`flex-1 py-2 rounded-xl font-bold flex items-center justify-center gap-1 border transition-all ${
-                        newIsVeg
+                        dishIsVeg
                           ? "bg-emerald-600 border-emerald-500 text-white"
                           : "bg-slate-800 border-slate-700 text-slate-400"
                       }`}
@@ -317,9 +426,9 @@ export default function AdminMenuPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setNewIsVeg(false)}
+                      onClick={() => setDishIsVeg(false)}
                       className={`flex-1 py-2 rounded-xl font-bold flex items-center justify-center gap-1 border transition-all ${
-                        !newIsVeg
+                        !dishIsVeg
                           ? "bg-rose-600 border-rose-500 text-white"
                           : "bg-slate-800 border-slate-700 text-slate-400"
                       }`}
@@ -331,47 +440,64 @@ export default function AdminMenuPage() {
                 </div>
               </div>
 
-              {/* Description */}
               <div className="space-y-1">
                 <label className="font-bold text-slate-300">Description</label>
                 <textarea
                   rows={2}
                   placeholder="Ingredients, preparation style, flavors..."
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
+                  value={dishDesc}
+                  onChange={(e) => setDishDesc(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
               </div>
 
-              {/* Image URL & Badge */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Photo URL + File Upload */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-300">Photo URL (Optional)</label>
-                  <input
-                    type="url"
-                    placeholder="https://..."
-                    value={newImageUrl}
-                    onChange={(e) => setNewImageUrl(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-300">Highlight Badge</label>
+                  <label className="font-bold text-slate-300">Photo URL or Upload</label>
                   <input
                     type="text"
-                    placeholder="e.g. Chef Special, Must Try"
-                    value={newBadge}
-                    onChange={(e) => setNewBadge(e.target.value)}
+                    placeholder="https://... or upload below"
+                    value={dishImageUrl}
+                    onChange={(e) => setDishImageUrl(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  />
+                  <label className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold cursor-pointer border border-slate-700">
+                    <Upload className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Pick Image File</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageFileSelect}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-300">Highlight Badge & Prep Time (min)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Chef Special"
+                    value={dishBadge}
+                    onChange={(e) => setDishBadge(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white mb-1.5 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    max="90"
+                    value={dishPrepTime}
+                    onChange={(e) => setDishPrepTime(e.target.value)}
+                    className="w-full px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
                   />
                 </div>
               </div>
 
-              {/* Actions */}
               <div className="pt-3 border-t border-slate-800 flex justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => setIsDishModalOpen(false)}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-bold hover:bg-slate-700"
                 >
                   Cancel
@@ -380,10 +506,82 @@ export default function AdminMenuPage() {
                   type="submit"
                   className="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-extrabold rounded-xl shadow-md shadow-rose-600/20"
                 >
-                  Save & Publish to Menu
+                  {editingItemId ? "Save Changes" : "Save & Publish to Menu"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manage Categories Modal */}
+      {isCategoryModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in">
+          <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="font-extrabold text-base text-white">Manage Menu Categories</h3>
+              <button
+                onClick={() => setIsCategoryModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddCategory} className="flex gap-2 text-xs">
+              <input
+                type="text"
+                value={catIcon}
+                onChange={(e) => setCatIcon(e.target.value)}
+                className="w-12 text-center bg-slate-800 border border-slate-700 rounded-xl px-2 py-2"
+                maxLength={4}
+              />
+              <input
+                type="text"
+                required
+                placeholder="New category name (e.g. Desserts)"
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl"
+              >
+                Add
+              </button>
+            </form>
+
+            {catError && (
+              <p className="text-xs text-rose-400 font-bold bg-rose-500/10 p-2 rounded-xl border border-rose-500/20">
+                {catError}
+              </p>
+            )}
+
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {categories.map((cat) => {
+                const count = menuItems.filter((m) => m.categoryId === cat.id).length;
+                return (
+                  <div
+                    key={cat.id}
+                    className="p-2.5 bg-slate-800/80 border border-slate-700 rounded-xl flex items-center justify-between text-xs"
+                  >
+                    <div className="flex items-center gap-2 font-bold">
+                      <span>{cat.icon}</span>
+                      <span>{cat.name}</span>
+                      <span className="text-slate-400 font-normal">({count} dishes)</span>
+                    </div>
+                    <button
+                      onClick={() => handleDeleteCategory(cat.id)}
+                      className="p-1.5 text-slate-500 hover:text-rose-400 rounded-lg hover:bg-slate-700"
+                      title="Delete Category"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

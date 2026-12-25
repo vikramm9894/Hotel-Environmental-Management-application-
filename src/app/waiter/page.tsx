@@ -2,14 +2,44 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { UserCheck, Bell, CheckCircle2, ArrowLeft, RefreshCw, Sparkles, Droplets, Receipt, Utensils, AlertCircle } from "lucide-react";
-import { TableInfo } from "@/lib/mockData";
+import {
+  UserCheck,
+  Bell,
+  CheckCircle2,
+  ArrowLeft,
+  Banknote,
+  QrCode,
+  ExternalLink,
+  Receipt,
+  Sparkles,
+} from "lucide-react";
+import { MOCK_RESTAURANT, TableInfo } from "@/lib/mockData";
 import { soundPlayer } from "@/lib/sound";
-import { useRestaurantStore, ServiceAlert } from "@/store/useRestaurantStore";
+import { formatRupee } from "@/lib/money";
+import {
+  computeTableBill,
+  getOrdersForTable,
+  getReadyItemsForTable,
+} from "@/lib/billing";
+import { useRestaurantStore } from "@/store/useRestaurantStore";
+import { StaffAuthBar } from "@/components/auth/StaffAuthBar";
 
 export default function WaiterFloorPage() {
-  const { tables, serviceAlerts, markTableServed, markTableFree, resolveServiceAlert, initBroadcastSync } = useRestaurantStore();
-  const [selectedTable, setSelectedTable] = useState<TableInfo | null>(null);
+  const {
+    tables,
+    orders,
+    serviceAlerts,
+    markTableServed,
+    markTableFree,
+    resolveServiceAlert,
+    settleBill,
+    initBroadcastSync,
+  } = useRestaurantStore();
+
+  const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(null);
+  const [settlementMethod, setSettlementMethod] = useState<"CASH" | "UPI_QR">("CASH");
+  const [applyServiceCharge, setApplyServiceCharge] = useState<boolean>(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Sync real-time updates across open tabs
   useEffect(() => {
@@ -17,16 +47,28 @@ export default function WaiterFloorPage() {
     return () => cleanup();
   }, [initBroadcastSync]);
 
+  const selectedTable: TableInfo | null =
+    selectedTableNumber !== null
+      ? tables.find((t) => t.tableNumber === selectedTableNumber) || null
+      : null;
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
+
   // Mark a ready table as served
   const handleMarkServed = (tableNumber: number) => {
     markTableServed(tableNumber);
-    setSelectedTable(null);
+    setSelectedTableNumber(null);
+    showToast(`Table ${tableNumber} marked as Served!`);
   };
 
   // Mark table as clean/free
   const handleMarkFree = (tableNumber: number) => {
     markTableFree(tableNumber);
-    setSelectedTable(null);
+    setSelectedTableNumber(null);
+    showToast(`Table ${tableNumber} cleared & set to Free.`);
   };
 
   // Resolve a service request
@@ -34,11 +76,68 @@ export default function WaiterFloorPage() {
     resolveServiceAlert(alertId);
   };
 
+  // Waiter/Cashier confirms Cash or UPI settlement
+  const handleConfirmSettlement = () => {
+    if (!selectedTable) return;
+    const bill = computeTableBill(
+      orders,
+      selectedTable.tableNumber,
+      applyServiceCharge,
+      MOCK_RESTAURANT.serviceChargePercent
+    );
+
+    if (bill.items.length === 0) return;
+
+    const invoiceId = settleBill(
+      selectedTable.tableNumber,
+      settlementMethod,
+      bill.totalAmountPaise,
+      bill.itemsCount,
+      {
+        subtotalPaise: bill.subtotalPaise,
+        taxPaise: bill.gstPaise,
+        serviceChargePaise: bill.serviceChargePaise,
+      }
+    );
+
+    soundPlayer.playChime();
+    setSelectedTableNumber(null);
+    setApplyServiceCharge(false);
+    showToast(
+      `Table ${selectedTable.tableNumber} settled (${invoiceId}) • ${formatRupee(bill.totalAmountPaise)} via ${settlementMethod}`
+    );
+  };
+
+  const handleOpenFirstReadyTable = () => {
+    const firstReady = tables.find((t) => t.status === "READY");
+    if (firstReady) {
+      setSelectedTableNumber(firstReady.tableNumber);
+    } else {
+      soundPlayer.playChime();
+    }
+  };
+
   // Status counters
   const readyCount = tables.filter((t) => t.status === "READY").length;
   const diningCount = tables.filter((t) => t.status === "DINING").length;
   const billCount = tables.filter((t) => t.status === "BILL_REQUESTED").length;
   const freeCount = tables.filter((t) => t.status === "FREE").length;
+
+  // Derived data for selected table modal
+  const selectedReadyItems = selectedTable
+    ? getReadyItemsForTable(orders, selectedTable.tableNumber)
+    : [];
+  const selectedActiveOrders = selectedTable
+    ? getOrdersForTable(orders, selectedTable.tableNumber)
+    : [];
+  const selectedBill = selectedTable
+    ? computeTableBill(
+        orders,
+        selectedTable.tableNumber,
+        applyServiceCharge,
+        MOCK_RESTAURANT.serviceChargePercent
+      )
+    : null;
 
   return (
     <div className="min-h-screen bg-slate-100 pb-20">
@@ -63,8 +162,9 @@ export default function WaiterFloorPage() {
             </div>
           </div>
 
-          {/* Alerts Counter Badge */}
+          {/* Auth & Alerts Counter Badge */}
           <div className="flex items-center gap-2">
+            <StaffAuthBar variant="light" />
             <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 border border-rose-200 flex items-center gap-1">
               <Bell className="w-3.5 h-3.5" />
               <span>{serviceAlerts.length} calls</span>
@@ -94,6 +194,13 @@ export default function WaiterFloorPage() {
       </header>
 
       <main className="max-w-md mx-auto p-4 space-y-4">
+        {toastMsg && (
+          <div className="p-3 bg-emerald-600 text-white text-xs font-extrabold rounded-2xl shadow-lg flex items-center gap-2 animate-in fade-in">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+        )}
+
         {/* Active Ready Pickup Banner */}
         {readyCount > 0 && (
           <div className="p-3.5 bg-amber-500 text-white rounded-2xl shadow-lg shadow-amber-500/20 flex items-center justify-between animate-pulse">
@@ -107,8 +214,8 @@ export default function WaiterFloorPage() {
               </div>
             </div>
             <button
-              onClick={() => soundPlayer.playChime()}
-              className="px-3 py-1 bg-white text-amber-900 font-extrabold text-xs rounded-xl shadow-xs"
+              onClick={handleOpenFirstReadyTable}
+              className="px-3 py-1 bg-white text-amber-900 font-extrabold text-xs rounded-xl shadow-xs hover:bg-amber-50"
             >
               View
             </button>
@@ -127,17 +234,20 @@ export default function WaiterFloorPage() {
                   key={alt.id}
                   className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs"
                 >
-                  <div className="flex items-center gap-2.5 font-bold text-slate-800">
+                  <button
+                    onClick={() => setSelectedTableNumber(alt.tableNumber)}
+                    className="flex items-center gap-2.5 font-bold text-slate-800 text-left hover:text-blue-700"
+                  >
                     <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-[11px]">
                       Table {alt.tableNumber}
                     </span>
                     <span>
                       {alt.type === "WATER" && "Needs Water 🚰"}
                       {alt.type === "WAITER" && "Called Waiter 🙋‍♂️"}
-                      {alt.type === "BILL" && "Requested Bill 🧾"}
+                      {alt.type === "BILL" && "Requested Bill / Cash 🧾"}
                       {alt.type === "CUTLERY" && "Needs Cutlery 🍴"}
                     </span>
-                  </div>
+                  </button>
                   <button
                     onClick={() => handleResolveAlert(alt.id)}
                     className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-extrabold text-[11px] transition-colors"
@@ -150,7 +260,7 @@ export default function WaiterFloorPage() {
           </div>
         )}
 
-        {/* Floor Table Grid (2 columns matching video floor plan) */}
+        {/* Floor Table Grid */}
         <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-200 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
@@ -179,7 +289,7 @@ export default function WaiterFloorPage() {
                 badgeColor = "bg-blue-100 text-blue-800";
                 statusLabel = "Dining";
               } else if (isBill) {
-                borderColor = "border-rose-400 bg-rose-50 text-rose-950";
+                borderColor = "border-rose-400 bg-rose-50 text-rose-950 ring-2 ring-rose-400/30";
                 badgeColor = "bg-rose-500 text-white";
                 statusLabel = "Bill Req";
               }
@@ -187,7 +297,7 @@ export default function WaiterFloorPage() {
               return (
                 <button
                   key={tbl.id}
-                  onClick={() => setSelectedTable(tbl)}
+                  onClick={() => setSelectedTableNumber(tbl.tableNumber)}
                   className={`p-4 rounded-2xl border-2 text-left transition-all active:scale-95 flex flex-col justify-between h-28 relative overflow-hidden shadow-xs hover:shadow-md ${borderColor}`}
                 >
                   <div className="flex items-start justify-between">
@@ -219,10 +329,10 @@ export default function WaiterFloorPage() {
         </div>
       </main>
 
-      {/* Selected Table Drawer / Modal */}
+      {/* Selected Table Slip & Settlement Modal */}
       {selectedTable && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4 animate-in slide-in-from-bottom">
+          <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto animate-in slide-in-from-bottom">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="font-black text-slate-900 text-lg">
@@ -231,56 +341,141 @@ export default function WaiterFloorPage() {
                 <p className="text-xs text-slate-400">Status: {selectedTable.status}</p>
               </div>
               <button
-                onClick={() => setSelectedTable(null)}
+                onClick={() => setSelectedTableNumber(null)}
                 className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center"
               >
                 ✕
               </button>
             </div>
 
-            {/* If Ready to Serve */}
-            {selectedTable.status === "READY" && (
-              <div className="space-y-3">
+            {/* Real Ready Items Pickup Section */}
+            {selectedReadyItems.length > 0 && (
+              <div className="space-y-2.5">
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-1">
-                  <p className="font-extrabold text-amber-900">Food Ready for Table {selectedTable.tableNumber}:</p>
-                  <p className="text-amber-800">• 1x Butter Chicken</p>
-                  <p className="text-amber-800">• 2x Butter Naan</p>
+                  <p className="font-extrabold text-amber-900">
+                    Food Ready for Table {selectedTable.tableNumber}:
+                  </p>
+                  {selectedReadyItems.map(({ orderToken, item }) => (
+                    <p key={item.id} className="text-amber-800 font-medium">
+                      • {item.quantity}x {item.name}{" "}
+                      <span className="text-[10px] font-mono text-amber-600">({orderToken})</span>
+                    </p>
+                  ))}
                 </div>
 
                 <button
                   onClick={() => handleMarkServed(selectedTable.tableNumber)}
-                  className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2"
+                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Mark as Served</span>
+                  <span>Mark Ready Food Served</span>
                 </button>
               </div>
             )}
 
-            {/* If Dining or Bill */}
-            {selectedTable.status !== "READY" && selectedTable.status !== "FREE" && (
-              <div className="space-y-2">
+            {/* Active Orders Breakdown */}
+            {selectedActiveOrders.length > 0 && selectedReadyItems.length === 0 && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1.5">
+                <p className="font-extrabold text-slate-700">
+                  Active Orders ({selectedActiveOrders.length}):
+                </p>
+                {selectedActiveOrders.map((ord) => (
+                  <div key={ord.id} className="text-slate-600">
+                    <span className="font-mono font-bold text-slate-800">{ord.orderToken}</span> (
+                    {ord.overallStatus}):{" "}
+                    {ord.items
+                      .filter((i) => i.status !== "CANCELLED")
+                      .map((i) => `${i.quantity}x ${i.name}`)
+                      .join(", ")}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Waiter Cash / UPI Settlement Modal Block */}
+            {selectedBill && selectedBill.items.length > 0 && (
+              <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
+                    <Receipt className="w-4 h-4 text-indigo-600" />
+                    Bill Settlement ({selectedBill.itemsCount} items)
+                  </span>
+                  <span className="text-base font-black text-indigo-700">
+                    {formatRupee(selectedBill.totalAmountPaise)}
+                  </span>
+                </div>
+
+                <label className="flex items-center justify-between text-[11px] text-slate-600 cursor-pointer">
+                  <span className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={applyServiceCharge}
+                      onChange={(e) => setApplyServiceCharge(e.target.checked)}
+                      className="rounded text-indigo-600"
+                    />
+                    Include 5% Voluntary Service Charge
+                  </span>
+                  <span className="font-bold">
+                    {formatRupee(selectedBill.serviceChargePaise)}
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSettlementMethod("CASH")}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-all ${
+                      settlementMethod === "CASH"
+                        ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    <Banknote className="w-3.5 h-3.5" />
+                    <span>Cash</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettlementMethod("UPI_QR")}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-all ${
+                      settlementMethod === "UPI_QR"
+                        ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>UPI Verified</span>
+                  </button>
+                </div>
+
                 <button
-                  onClick={() => handleMarkServed(selectedTable.tableNumber)}
-                  className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl"
+                  onClick={handleConfirmSettlement}
+                  className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition-all"
                 >
-                  Add Items / Modify Table
+                  Confirm {settlementMethod === "CASH" ? "Cash" : "UPI"} Received & Close Table
                 </button>
+              </div>
+            )}
+
+            {/* Table Management Actions */}
+            <div className="space-y-2 pt-1">
+              <Link
+                href={`/table/${selectedTable.token}`}
+                target="_blank"
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <span>Open Table Menu (Add Items)</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+
+              {selectedTable.status !== "FREE" && (
                 <button
                   onClick={() => handleMarkFree(selectedTable.tableNumber)}
-                  className="w-full py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl"
+                  className="w-full py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl transition-colors"
                 >
                   Mark Table Empty & Clean
                 </button>
-              </div>
-            )}
-
-            {/* If Free */}
-            {selectedTable.status === "FREE" && (
-              <p className="text-center text-xs text-slate-500 py-2">
-                Table is currently vacant and clean for new guests.
-              </p>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}

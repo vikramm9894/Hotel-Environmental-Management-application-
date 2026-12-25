@@ -6,14 +6,16 @@ import { Plus, Minus, Clock, Flame } from "lucide-react";
 import { MenuItem } from "@/lib/mockData";
 import { formatRupee } from "@/lib/money";
 import { FoodVegBadge } from "./FoodVegBadge";
-import { useCartStore } from "@/store/useCartStore";
+import { useCartStore, EMPTY_CART_ITEMS } from "@/store/useCartStore";
 
 interface MenuItemCardProps {
   item: MenuItem;
+  tableToken?: string;
 }
 
-export function MenuItemCard({ item }: MenuItemCardProps) {
-  const { items, addItem, updateQuantity } = useCartStore();
+export function MenuItemCard({ item, tableToken = "default" }: MenuItemCardProps) {
+  const items = useCartStore((s) => s.cartsByTable[tableToken] ?? EMPTY_CART_ITEMS);
+  const { addItem, updateQuantity } = useCartStore();
   const cartItem = items.find((ci) => ci.item.id === item.id);
   const quantity = cartItem?.quantity || 0;
 
@@ -84,7 +86,7 @@ export function MenuItemCard({ item }: MenuItemCardProps) {
           ) : quantity > 0 ? (
             <div className="w-full flex items-center justify-between bg-rose-600 text-white rounded-xl shadow-md py-1 px-2.5">
               <button
-                onClick={() => updateQuantity(item.id, quantity - 1)}
+                onClick={() => updateQuantity(item.id, quantity - 1, tableToken)}
                 className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-rose-700 active:scale-90 transition-transform"
                 aria-label="Decrease quantity"
               >
@@ -92,7 +94,7 @@ export function MenuItemCard({ item }: MenuItemCardProps) {
               </button>
               <span className="font-bold text-sm select-none">{quantity}</span>
               <button
-                onClick={() => updateQuantity(item.id, quantity + 1)}
+                onClick={() => updateQuantity(item.id, quantity + 1, tableToken)}
                 className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-rose-700 active:scale-90 transition-transform"
                 aria-label="Increase quantity"
               >
@@ -101,7 +103,7 @@ export function MenuItemCard({ item }: MenuItemCardProps) {
             </div>
           ) : (
             <button
-              onClick={() => addItem(item)}
+              onClick={() => addItem(item, tableToken)}
               className="w-full py-1.5 bg-white text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-extrabold rounded-xl shadow-sm hover:shadow transition-all flex items-center justify-center gap-1 active:scale-95"
             >
               <Plus className="w-3.5 h-3.5" />

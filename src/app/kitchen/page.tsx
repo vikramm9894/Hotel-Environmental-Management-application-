@@ -2,18 +2,31 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { ChefHat, Bell, Volume2, PlusCircle, ArrowLeft, RefreshCw, CheckCircle2, AlertCircle } from "lucide-react";
+import { ChefHat, Volume2, PlusCircle, ArrowLeft, AlertTriangle, X } from "lucide-react";
 import { OrderTicketCard, KitchenTicket } from "@/components/kitchen/OrderTicketCard";
 import { soundPlayer } from "@/lib/sound";
 import { useRestaurantStore } from "@/store/useRestaurantStore";
+import { StaffAuthBar } from "@/components/auth/StaffAuthBar";
 
 export default function KitchenDisplayPage() {
   // Live digital clock
   const [currentTime, setCurrentTime] = useState<string>("");
   const [audioEnabled, setAudioEnabled] = useState<boolean>(false);
-  const [filter, setFilter] = useState<"ALL" | "COOKING" | "READY">("ALL");
+  const [filter, setFilter] = useState<"ACTIVE" | "COOKING" | "READY" | "HISTORY">("ACTIVE");
 
-  const { orders, updateItemStatus, markTicketReady, placeOrder, initBroadcastSync } = useRestaurantStore();
+  // Void Modal State
+  const [voidTarget, setVoidTarget] = useState<KitchenTicket | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [voidError, setVoidError] = useState("");
+
+  const {
+    orders,
+    updateItemStatus,
+    markTicketReady,
+    placeOrder,
+    voidTicket,
+    initBroadcastSync,
+  } = useRestaurantStore();
 
   useEffect(() => {
     const updateTime = () => {
@@ -36,10 +49,25 @@ export default function KitchenDisplayPage() {
     setAudioEnabled(true);
   };
 
-  // Void/Remove ticket locally
-  const [hiddenTicketIds, setHiddenTicketIds] = useState<string[]>([]);
-  const handleVoidTicket = (ticketId: string) => {
-    setHiddenTicketIds((prev) => [...prev, ticketId]);
+  // Open Void Confirmation Modal
+  const handleRequestVoidTicket = (ticketId: string) => {
+    const ticket = orders.find((o) => o.id === ticketId) || null;
+    setVoidTarget(ticket);
+    setVoidReason("");
+    setVoidError("");
+  };
+
+  // Confirm Ticket Void via Store
+  const handleConfirmVoid = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidTarget) return;
+    const res = voidTicket(voidTarget.id, voidReason, "KITCHEN");
+    if (!res.allowed) {
+      setVoidError(res.error || "Unable to void ticket.");
+      return;
+    }
+    setVoidTarget(null);
+    setVoidReason("");
   };
 
   // Simulate new incoming live order from customer
@@ -78,14 +106,23 @@ export default function KitchenDisplayPage() {
     ]);
   };
 
-  // Filtered tickets
-  const filteredTickets = orders
-    .filter((t) => !hiddenTicketIds.includes(t.id))
-    .filter((t) => {
-      if (filter === "COOKING") return t.overallStatus !== "READY";
-      if (filter === "READY") return t.overallStatus === "READY";
-      return true;
-    });
+  const activeOrders = orders.filter(
+    (t) => t.overallStatus !== "SERVED" && t.overallStatus !== "CANCELLED"
+  );
+  const cookingOrders = activeOrders.filter((t) => t.overallStatus !== "READY");
+  const readyOrders = activeOrders.filter((t) => t.overallStatus === "READY");
+  const historyOrders = orders.filter(
+    (t) => t.overallStatus === "SERVED" || t.overallStatus === "CANCELLED"
+  );
+
+  const filteredTickets =
+    filter === "ACTIVE"
+      ? activeOrders
+      : filter === "COOKING"
+      ? cookingOrders
+      : filter === "READY"
+      ? readyOrders
+      : historyOrders;
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col">
@@ -116,14 +153,14 @@ export default function KitchenDisplayPage() {
         {/* Filter Badges */}
         <div className="flex items-center gap-2 bg-slate-900 p-1 rounded-2xl border border-slate-800">
           <button
-            onClick={() => setFilter("ALL")}
+            onClick={() => setFilter("ACTIVE")}
             className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all ${
-              filter === "ALL"
+              filter === "ACTIVE"
                 ? "bg-slate-700 text-white shadow-xs"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            All ({orders.length})
+            Active ({activeOrders.length})
           </button>
           <button
             onClick={() => setFilter("COOKING")}
@@ -133,7 +170,7 @@ export default function KitchenDisplayPage() {
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            Cooking ({orders.filter((t) => t.overallStatus !== "READY").length})
+            Cooking ({cookingOrders.length})
           </button>
           <button
             onClick={() => setFilter("READY")}
@@ -143,12 +180,23 @@ export default function KitchenDisplayPage() {
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
-            Ready ({orders.filter((t) => t.overallStatus === "READY").length})
+            Ready ({readyOrders.length})
+          </button>
+          <button
+            onClick={() => setFilter("HISTORY")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all ${
+              filter === "HISTORY"
+                ? "bg-indigo-600 text-white shadow-xs"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            History ({historyOrders.length})
           </button>
         </div>
 
-        {/* Controls: Audio, Simulation, Clock */}
+        {/* Controls: Auth, Audio, Simulation, Clock */}
         <div className="flex items-center gap-3">
+          <StaffAuthBar variant="dark" />
           <button
             onClick={handleEnableSound}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 border transition-all ${
@@ -183,7 +231,7 @@ export default function KitchenDisplayPage() {
             <div className="w-16 h-16 rounded-full bg-slate-800 text-slate-500 flex items-center justify-center text-3xl">
               🍳
             </div>
-            <h3 className="text-lg font-bold text-slate-300">No active kitchen orders</h3>
+            <h3 className="text-lg font-bold text-slate-300">No kitchen orders in this view</h3>
             <p className="text-xs text-slate-500 max-w-sm">
               Click &quot;+ Simulate New Order&quot; above to test new orders arriving with audio chimes.
             </p>
@@ -196,12 +244,85 @@ export default function KitchenDisplayPage() {
                 ticket={ticket}
                 onUpdateItemStatus={updateItemStatus}
                 onMarkTicketReady={markTicketReady}
-                onVoidTicket={handleVoidTicket}
+                onVoidTicket={handleRequestVoidTicket}
               />
             ))}
           </div>
         )}
       </main>
+
+      {/* Audit-Logged Void Ticket Confirmation Modal */}
+      {voidTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in">
+          <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2 text-rose-400">
+                <AlertTriangle className="w-5 h-5" />
+                <h3 className="font-extrabold text-base text-white">
+                  Void Ticket {voidTarget.orderToken} (Table {voidTarget.tableNumber})
+                </h3>
+              </div>
+              <button
+                onClick={() => setVoidTarget(null)}
+                className="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmVoid} className="space-y-3 text-xs">
+              <p className="text-slate-400">
+                Please select or enter a cancellation reason for kitchen audit accountability:
+              </p>
+
+              <div className="flex flex-wrap gap-1.5">
+                {["Out of ingredients", "Guest changed mind", "Duplicate ticket"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setVoidReason(preset);
+                      setVoidError("");
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold border border-slate-700"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <input
+                type="text"
+                value={voidReason}
+                onChange={(e) => {
+                  setVoidReason(e.target.value);
+                  setVoidError("");
+                }}
+                placeholder="Enter cancellation reason..."
+                className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+              />
+
+              {voidError && <p className="text-rose-400 font-bold">{voidError}</p>}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVoidTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-bold hover:bg-slate-700"
+                >
+                  Keep Ticket
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-extrabold rounded-xl shadow-md shadow-rose-600/20"
+                >
+                  Confirm Void
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
