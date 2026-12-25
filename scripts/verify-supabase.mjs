@@ -83,8 +83,9 @@ async function main() {
   print.header("HEMA SMART RESTAURANT • BACKEND VERIFICATION");
 
   const env = loadEnv();
-  const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const rawUrl = (env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const supabaseUrl = rawUrl.replace(/\/rest\/v1\/?$/, "").replace(/\/$/, "");
+  const supabaseAnonKey = (env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
 
   console.log(`Checking connection parameters:`);
   console.log(`  Supabase URL : ${supabaseUrl ? colors.green + supabaseUrl + colors.reset : colors.red + "MISSING" + colors.reset}`);
@@ -223,6 +224,9 @@ async function main() {
     print.warn(`Backend is partially configured (${passedTables}/${REQUIRED_TABLES.length} tables verified).`);
     console.log(`Check missing tables above and apply 'supabase/schema.sql' to complete.\n`);
   }
+
+  await supabase.realtime.disconnect();
+  process.exit(passedTables === REQUIRED_TABLES.length ? 0 : 1);
 }
 
 main().catch((err) => {
