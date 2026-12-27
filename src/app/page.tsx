@@ -48,6 +48,14 @@ export default function Home() {
           </button>
 
           <Link
+            href="/cashier"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-bold border border-amber-500/30 transition-all hover:scale-105"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>Cashier Counter POS</span>
+          </Link>
+
+          <Link
             href="/demo"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-bold border border-emerald-500/30 transition-all hover:scale-105"
           >

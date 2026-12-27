@@ -41,6 +41,11 @@ export interface StaffSession {
   role: "ADMIN" | "CASHIER" | "WAITER" | "KITCHEN";
 }
 
+export interface SplitPaymentLeg {
+  method: "CASH" | "UPI_QR" | "CARD" | "ONLINE";
+  amountPaise: number;
+}
+
 export interface BillBreakdownInput {
   subtotalPaise: number;
   taxPaise: number;
@@ -48,6 +53,7 @@ export interface BillBreakdownInput {
   discountPaise?: number;
   discountReason?: string;
   roundOffPaise?: number;
+  payments?: SplitPaymentLeg[];
   staffPin?: string;
 }
 
@@ -781,6 +787,7 @@ export const useRestaurantStore = create<RestaurantStore>()(
             {
               tableNumber,
               paymentMethod,
+              payments: breakdown?.payments,
               applyServiceCharge: serviceChargePaise > 0,
               discountPaise,
               discountReason: breakdown?.discountReason,

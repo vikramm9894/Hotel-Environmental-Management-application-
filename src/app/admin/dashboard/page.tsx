@@ -29,13 +29,13 @@ export default function ManagerDashboardPage() {
 
   // Dynamic payment breakdown
   const cashTotal = settledBills.filter((b) => b.paymentMethod === "CASH").reduce((a, b) => a + b.totalPaise, 0);
-  const onlineTotal = settledBills.filter((b) => b.paymentMethod === "ONLINE").reduce((a, b) => a + b.totalPaise, 0);
   const upiTotal = settledBills.filter((b) => b.paymentMethod === "UPI_QR").reduce((a, b) => a + b.totalPaise, 0);
+  const cardTotal = settledBills.filter((b) => b.paymentMethod === "CARD" || b.paymentMethod === "ONLINE").reduce((a, b) => a + b.totalPaise, 0);
 
   const paymentBreakdown = [
     { method: "CASH", label: "Cash", amountPaise: cashTotal, txCount: settledBills.filter((b) => b.paymentMethod === "CASH").length, icon: Banknote, color: "text-emerald-500 bg-emerald-50" },
-    { method: "ONLINE", label: "Online Gateway", amountPaise: onlineTotal, txCount: settledBills.filter((b) => b.paymentMethod === "ONLINE").length, icon: CreditCard, color: "text-blue-500 bg-blue-50" },
     { method: "UPI_QR", label: "UPI QR", amountPaise: upiTotal, txCount: settledBills.filter((b) => b.paymentMethod === "UPI_QR").length, icon: Wallet, color: "text-purple-500 bg-purple-50" },
+    { method: "CARD", label: "Card / Online", amountPaise: cardTotal, txCount: settledBills.filter((b) => b.paymentMethod === "CARD" || b.paymentMethod === "ONLINE").length, icon: CreditCard, color: "text-blue-500 bg-blue-50" },
   ];
 
   // Recent transactions table (first 5)
@@ -91,6 +91,14 @@ export default function ManagerDashboardPage() {
               <span>QR Quick Preview</span>
             </button>
           </div>
+
+          <Link
+            href="/cashier"
+            className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 hover:text-white text-xs font-extrabold border border-amber-500/30 transition-all flex items-center gap-1.5"
+          >
+            <Banknote className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Cashier Counter</span>
+          </Link>
 
           <Link
             href="/admin/tables"

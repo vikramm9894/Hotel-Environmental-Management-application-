@@ -11,6 +11,7 @@ export async function POST(request: Request) {
     const {
       tableNumber,
       paymentMethod,
+      payments,
       applyServiceCharge = false,
       discountPaise = 0,
       discountReason,
@@ -19,12 +20,32 @@ export async function POST(request: Request) {
     } = body;
 
     const validMethods = ["CASH", "UPI_QR", "CARD", "ONLINE"];
-    if (!tableNumber || !paymentMethod || !validMethods.includes(paymentMethod)) {
+    const hasSplitPayments = Array.isArray(payments) && payments.length > 0;
+    const normalizedPayments: Array<{ method: string; amountPaise: number }> = hasSplitPayments
+      ? payments.map((p: { method?: string; amountPaise?: number }) => ({
+          method: String(p?.method || ""),
+          amountPaise: Math.round(Number(p?.amountPaise) || 0),
+        }))
+      : [];
+
+    if (hasSplitPayments) {
+      const allValid = normalizedPayments.every(
+        (p) => validMethods.includes(p.method) && p.amountPaise > 0
+      );
+      if (!tableNumber || !allValid) {
+        return NextResponse.json(
+          { success: false, error: "Invalid split payments array. Each entry requires valid method and positive amountPaise." },
+          { status: 400 }
+        );
+      }
+    } else if (!tableNumber || !paymentMethod || !validMethods.includes(paymentMethod)) {
       return NextResponse.json(
         { success: false, error: "Invalid settlement parameters: tableNumber and paymentMethod required." },
         { status: 400 }
       );
     }
+
+    const primaryMethod = hasSplitPayments ? normalizedPayments[0].method : paymentMethod;
 
     const sessionCookie = getServerStaffSession();
     const pinToVerify = typeof staffPin === "string" && staffPin.trim() ? staffPin.trim() : "";
@@ -61,7 +82,8 @@ export async function POST(request: Request) {
         receipt: {
           invoiceNumber: `INV-DEMO-${Date.now().toString().slice(-4)}`,
           tableNumber,
-          paymentMethod,
+          paymentMethod: primaryMethod,
+          payments: hasSplitPayments ? normalizedPayments : [{ method: primaryMethod, amountPaise: amount }],
           subtotalPaise,
           taxPaise,
           cgstPaise,
@@ -147,12 +169,53 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Record payment & close session
+    // 3. Record payment(s) & close session
     let settledInvoice = billData.invoice_number;
-    if (pinToVerify) {
+
+    if (hasSplitPayments) {
+      const splitTotal = normalizedPayments.reduce((sum, p) => sum + p.amountPaise, 0);
+      if (splitTotal !== billData.total_amount_paise) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Split payment total (${formatRupee(splitTotal)}) does not match bill total (${formatRupee(billData.total_amount_paise)}).`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const paymentRows = normalizedPayments.map((p) => ({
+        bill_id: billData.bill_id,
+        amount_paise: p.amountPaise,
+        payment_method: p.method,
+        verified_by_staff_id: verifiedStaff.id,
+      }));
+      const { error: payErr } = await supabase.from("payments").insert(paymentRows);
+      if (payErr) {
+        return NextResponse.json({ success: false, error: payErr.message }, { status: 500 });
+      }
+      await supabase.from("bills").update({ status: "PAID" }).eq("id", billData.bill_id);
+      await supabase
+        .from("table_sessions")
+        .update({ status: "CLOSED", closed_at: new Date().toISOString() })
+        .eq("id", tableSession.id);
+      await supabase.from("audit_logs").insert({
+        staff_id: verifiedStaff.id,
+        action: "BILL_SETTLED_SPLIT",
+        details: {
+          bill_id: billData.bill_id,
+          invoice_number: settledInvoice,
+          amount_paise: billData.total_amount_paise,
+          discount_paise: billData.discount_paise || 0,
+          discount_reason: discountReason || null,
+          payments: normalizedPayments,
+          role: verifiedStaff.role,
+        },
+      });
+    } else if (pinToVerify) {
       const { data: settleData, error: settleErr } = await supabase.rpc("rpc_settle_bill", {
         p_bill_id: billData.bill_id,
-        p_payment_method: paymentMethod,
+        p_payment_method: primaryMethod,
         p_staff_pin: pinToVerify,
       });
       if (settleErr) {
@@ -165,7 +228,7 @@ export async function POST(request: Request) {
       const { error: payErr } = await supabase.from("payments").insert({
         bill_id: billData.bill_id,
         amount_paise: billData.total_amount_paise,
-        payment_method: paymentMethod,
+        payment_method: primaryMethod,
         verified_by_staff_id: verifiedStaff.id,
       });
       if (payErr) {
@@ -183,7 +246,9 @@ export async function POST(request: Request) {
           bill_id: billData.bill_id,
           invoice_number: settledInvoice,
           amount_paise: billData.total_amount_paise,
-          method: paymentMethod,
+          discount_paise: billData.discount_paise || 0,
+          discount_reason: discountReason || null,
+          method: primaryMethod,
           role: verifiedStaff.role,
         },
       });
@@ -208,7 +273,8 @@ export async function POST(request: Request) {
         billId: billData.bill_id,
         invoiceNumber: settledInvoice,
         tableNumber: tableRow.table_number,
-        paymentMethod,
+        paymentMethod: primaryMethod,
+        payments: hasSplitPayments ? normalizedPayments : [{ method: primaryMethod, amountPaise: billData.total_amount_paise }],
         subtotalPaise: billData.subtotal_paise,
         discountPaise: billData.discount_paise || 0,
         taxPaise,

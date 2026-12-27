@@ -41,7 +41,7 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
 
   const routeByRole = (role: "ADMIN" | "CASHIER" | "WAITER" | "KITCHEN") => {
     if (role === "ADMIN") router.push("/admin/dashboard");
-    else if (role === "CASHIER") router.push("/admin/dashboard");
+    else if (role === "CASHIER") router.push("/cashier");
     else if (role === "WAITER") router.push("/waiter");
     else if (role === "KITCHEN") router.push("/kitchen");
   };
