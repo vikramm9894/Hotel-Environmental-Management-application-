@@ -9,9 +9,12 @@ import {
   ArrowLeft,
   Banknote,
   QrCode,
+  CreditCard,
   ExternalLink,
   Receipt,
   Sparkles,
+  Lock,
+  Printer,
 } from "lucide-react";
 import { MOCK_RESTAURANT, TableInfo } from "@/lib/mockData";
 import { soundPlayer } from "@/lib/sound";
@@ -29,6 +32,7 @@ export default function WaiterFloorPage() {
     tables,
     orders,
     serviceAlerts,
+    staffSession,
     markTableServed,
     markTableFree,
     resolveServiceAlert,
@@ -36,8 +40,10 @@ export default function WaiterFloorPage() {
     initBroadcastSync,
   } = useRestaurantStore();
 
+  const canSettle = staffSession?.role === "ADMIN" || staffSession?.role === "CASHIER";
+
   const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(null);
-  const [settlementMethod, setSettlementMethod] = useState<"CASH" | "UPI_QR">("CASH");
+  const [settlementMethod, setSettlementMethod] = useState<"CASH" | "UPI_QR" | "CARD">("CASH");
   const [applyServiceCharge, setApplyServiceCharge] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -392,67 +398,121 @@ export default function WaiterFloorPage() {
               </div>
             )}
 
-            {/* Waiter Cash / UPI Settlement Modal Block */}
+            {/* Bill Receipt Handoff (Waiter) / Settlement (Cashier & Admin Only) */}
             {selectedBill && selectedBill.items.length > 0 && (
               <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
                     <Receipt className="w-4 h-4 text-indigo-600" />
-                    Bill Settlement ({selectedBill.itemsCount} items)
+                    Table Bill ({selectedBill.itemsCount} items)
                   </span>
                   <span className="text-base font-black text-indigo-700">
                     {formatRupee(selectedBill.totalAmountPaise)}
                   </span>
                 </div>
 
-                <label className="flex items-center justify-between text-[11px] text-slate-600 cursor-pointer">
-                  <span className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={applyServiceCharge}
-                      onChange={(e) => setApplyServiceCharge(e.target.checked)}
-                      className="rounded text-indigo-600"
-                    />
-                    Include 5% Voluntary Service Charge
-                  </span>
-                  <span className="font-bold">
-                    {formatRupee(selectedBill.serviceChargePaise)}
-                  </span>
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setSettlementMethod("CASH")}
-                    className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-all ${
-                      settlementMethod === "CASH"
-                        ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                        : "bg-white text-slate-700 border-slate-200"
-                    }`}
-                  >
-                    <Banknote className="w-3.5 h-3.5" />
-                    <span>Cash</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSettlementMethod("UPI_QR")}
-                    className={`py-2 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border transition-all ${
-                      settlementMethod === "UPI_QR"
-                        ? "bg-purple-600 text-white border-purple-600 shadow-sm"
-                        : "bg-white text-slate-700 border-slate-200"
-                    }`}
-                  >
-                    <QrCode className="w-3.5 h-3.5" />
-                    <span>UPI Verified</span>
-                  </button>
+                <div className="text-[11px] text-slate-600 space-y-0.5 bg-white/70 rounded-xl p-2 border border-indigo-100">
+                  <div className="flex justify-between">
+                    <span>Subtotal</span>
+                    <span className="font-semibold">{formatRupee(selectedBill.subtotalPaise)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>CGST (2.5%) + SGST (2.5%)</span>
+                    <span className="font-semibold">
+                      {formatRupee(selectedBill.cgstPaise)} + {formatRupee(selectedBill.sgstPaise)}
+                    </span>
+                  </div>
+                  {selectedBill.roundOffPaise !== 0 && (
+                    <div className="flex justify-between text-slate-400">
+                      <span>Round Off</span>
+                      <span className="font-mono">
+                        {selectedBill.roundOffPaise > 0 ? "+" : ""}
+                        {formatRupee(selectedBill.roundOffPaise)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                <button
-                  onClick={handleConfirmSettlement}
-                  className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition-all"
+                <Link
+                  href={`/table/${selectedTable.token}/bill`}
+                  target="_blank"
+                  className="w-full py-2 bg-white hover:bg-slate-50 text-indigo-700 border border-indigo-200 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  Confirm {settlementMethod === "CASH" ? "Cash" : "UPI"} Received & Close Table
-                </button>
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Open / Print Receipt for Customer</span>
+                </Link>
+
+                {canSettle ? (
+                  <>
+                    <label className="flex items-center justify-between text-[11px] text-slate-600 cursor-pointer">
+                      <span className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={applyServiceCharge}
+                          onChange={(e) => setApplyServiceCharge(e.target.checked)}
+                          className="rounded text-indigo-600"
+                        />
+                        Include 5% Voluntary Service Charge
+                      </span>
+                      <span className="font-bold">
+                        {formatRupee(selectedBill.serviceChargePaise)}
+                      </span>
+                    </label>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSettlementMethod("CASH")}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 border transition-all ${
+                          settlementMethod === "CASH"
+                            ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        <Banknote className="w-3.5 h-3.5" />
+                        <span>Cash</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettlementMethod("UPI_QR")}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 border transition-all ${
+                          settlementMethod === "UPI_QR"
+                            ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>UPI</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSettlementMethod("CARD")}
+                        className={`py-2 px-2 rounded-xl text-[11px] font-extrabold flex items-center justify-center gap-1 border transition-all ${
+                          settlementMethod === "CARD"
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>Card</span>
+                      </button>
+                    </div>
+
+                    <button
+                      onClick={handleConfirmSettlement}
+                      className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition-all"
+                    >
+                      Confirm {settlementMethod} Received & Close Table
+                    </button>
+                  </>
+                ) : (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-start gap-2">
+                    <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Cashier / Admin Only:</strong> Hand the printed receipt to the guest. Switch to <strong>Cashier PIN</strong> in the top bar to settle payment.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 

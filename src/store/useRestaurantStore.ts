@@ -28,21 +28,27 @@ export interface SettledBillRecord {
   subtotalPaise: number;
   taxPaise: number;
   serviceChargePaise?: number;
+  discountPaise?: number;
+  roundOffPaise?: number;
   totalPaise: number;
-  paymentMethod: "CASH" | "UPI_QR" | "ONLINE";
+  paymentMethod: "CASH" | "UPI_QR" | "CARD" | "ONLINE";
   status: "COMPLETED";
 }
 
 export interface StaffSession {
   id: string;
   name: string;
-  role: "ADMIN" | "WAITER" | "KITCHEN";
+  role: "ADMIN" | "CASHIER" | "WAITER" | "KITCHEN";
 }
 
 export interface BillBreakdownInput {
   subtotalPaise: number;
   taxPaise: number;
   serviceChargePaise?: number;
+  discountPaise?: number;
+  discountReason?: string;
+  roundOffPaise?: number;
+  staffPin?: string;
 }
 
 interface RestaurantStore {
@@ -92,7 +98,7 @@ interface RestaurantStore {
   resolveServiceAlert: (alertId: string) => void;
   settleBill: (
     tableNumber: number,
-    paymentMethod: "CASH" | "UPI_QR" | "ONLINE",
+    paymentMethod: "CASH" | "UPI_QR" | "CARD" | "ONLINE",
     amountPaise: number,
     itemsCount: number,
     breakdown?: BillBreakdownInput
@@ -120,6 +126,7 @@ interface RestaurantStore {
 
 const STAFF_DIRECTORY: Record<string, StaffSession> = {
   "1234": { id: "stf-admin", name: "Rajesh Manager", role: "ADMIN" },
+  "2468": { id: "stf-cashier", name: "Priya Cashier", role: "CASHIER" },
   "5678": { id: "stf-waiter", name: "Walter Floor", role: "WAITER" },
   "9012": { id: "stf-kitchen", name: "Chef Sanjeev", role: "KITCHEN" },
 };
@@ -728,12 +735,14 @@ export const useRestaurantStore = create<RestaurantStore>()(
         }
       },
 
-      // Settle Bill (preserves optional exact integer breakdown when provided)
+      // Settle Bill (Cashier/Admin verified via HTTP-only session cookie or explicit staffPin)
       settleBill: (tableNumber, paymentMethod, totalPaise, itemsCount, breakdown) => {
         const invoiceId = `INV-${Date.now().toString().slice(-4)}`;
         const subtotalPaise = breakdown?.subtotalPaise ?? Math.round((totalPaise * 100) / 105);
         const taxPaise = breakdown?.taxPaise ?? totalPaise - subtotalPaise;
         const serviceChargePaise = breakdown?.serviceChargePaise ?? 0;
+        const discountPaise = breakdown?.discountPaise ?? 0;
+        const roundOffPaise = breakdown?.roundOffPaise ?? 0;
 
         const newRecord: SettledBillRecord = {
           id: invoiceId,
@@ -743,6 +752,8 @@ export const useRestaurantStore = create<RestaurantStore>()(
           subtotalPaise,
           taxPaise,
           serviceChargePaise,
+          discountPaise,
+          roundOffPaise,
           totalPaise,
           paymentMethod,
           status: "COMPLETED",
@@ -771,7 +782,9 @@ export const useRestaurantStore = create<RestaurantStore>()(
               tableNumber,
               paymentMethod,
               applyServiceCharge: serviceChargePaise > 0,
-              staffPin: "1234",
+              discountPaise,
+              discountReason: breakdown?.discountReason,
+              staffPin: breakdown?.staffPin,
             },
             () => void get().syncFromServer()
           );
@@ -920,6 +933,9 @@ export const useRestaurantStore = create<RestaurantStore>()(
       logoutStaff: () => {
         set({ staffSession: null });
         broadcastEvent("STAFF_LOGOUT");
+        if (typeof window !== "undefined") {
+          void fetch("/api/auth/pin", { method: "DELETE" }).catch(() => {});
+        }
       },
 
       // Reset Demo State (in Supabase mode, refreshes live snapshot instead of wiping cloud data)

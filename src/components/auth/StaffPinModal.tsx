@@ -39,8 +39,9 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
     setErrorMsg("");
   };
 
-  const routeByRole = (role: "ADMIN" | "WAITER" | "KITCHEN") => {
+  const routeByRole = (role: "ADMIN" | "CASHIER" | "WAITER" | "KITCHEN") => {
     if (role === "ADMIN") router.push("/admin/dashboard");
+    else if (role === "CASHIER") router.push("/admin/dashboard");
     else if (role === "WAITER") router.push("/waiter");
     else if (role === "KITCHEN") router.push("/kitchen");
   };
@@ -64,7 +65,7 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
       }
 
       if (res.status === 401) {
-        setErrorMsg("Invalid PIN. Try Admin (1234), Waiter (5678), or Kitchen (9012)");
+        setErrorMsg("Invalid staff PIN. Please try again.");
         setPin("");
         return;
       }
@@ -76,7 +77,7 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
 
     const localSession = loginStaff(inputPin);
     if (!localSession) {
-      setErrorMsg("Invalid PIN. Try Admin (1234), Waiter (5678), or Kitchen (9012)");
+      setErrorMsg("Invalid staff PIN. Please try again.");
       setPin("");
       return;
     }
@@ -163,15 +164,18 @@ export function StaffPinModal({ isOpen, onClose }: StaffPinModalProps) {
           })}
         </div>
 
-        {/* Quick Demo Credentials Footer */}
-        <div className="pt-3 border-t border-slate-800/80 text-[10px] text-slate-400 space-y-1 text-left bg-slate-950/60 p-3 rounded-2xl">
-          <p className="font-bold text-slate-300">Staff PINs (Demo):</p>
-          <div className="flex justify-between">
-            <span>👑 Admin: <strong className="text-purple-400">1234</strong></span>
-            <span>🛎️ Waiter: <strong className="text-blue-400">5678</strong></span>
-            <span>🍳 Kitchen: <strong className="text-emerald-400">9012</strong></span>
+        {/* Quick Demo Credentials Footer (Hidden in Production Builds) */}
+        {process.env.NODE_ENV !== "production" && (
+          <div className="pt-3 border-t border-slate-800/80 text-[10px] text-slate-400 space-y-1 text-left bg-slate-950/60 p-3 rounded-2xl">
+            <p className="font-bold text-slate-300">Staff PINs (Dev Mode):</p>
+            <div className="grid grid-cols-2 gap-1">
+              <span>👑 Admin: <strong className="text-purple-400">1234</strong></span>
+              <span>💳 Cashier: <strong className="text-amber-400">2468</strong></span>
+              <span>🛎️ Waiter: <strong className="text-blue-400">5678</strong></span>
+              <span>🍳 Kitchen: <strong className="text-emerald-400">9012</strong></span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -253,7 +253,9 @@ export async function fetchLiveRestaurantSnapshot() {
     } | null;
     const rawMethod = payments[0]?.payment_method || "UPI_QR";
     const method: SettledBillRecord["paymentMethod"] =
-      rawMethod === "CASH" || rawMethod === "ONLINE" ? rawMethod : "UPI_QR";
+      rawMethod === "CASH" || rawMethod === "ONLINE" || rawMethod === "CARD"
+        ? rawMethod
+        : "UPI_QR";
 
     return {
       id: b.invoice_number || b.id.slice(0, 8),

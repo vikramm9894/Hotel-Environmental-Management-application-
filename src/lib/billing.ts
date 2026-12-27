@@ -16,8 +16,12 @@ export interface TableBillSummary {
   items: BillLineItem[];
   itemsCount: number;
   subtotalPaise: number;
+  discountPaise: number;
   gstPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
   serviceChargePaise: number;
+  roundOffPaise: number;
   totalAmountPaise: number;
 }
 
@@ -56,12 +60,17 @@ export function getReadyItemsForTable(
   return readyList;
 }
 
-/** Aggregates non-cancelled ordered items for a table using integer paise math. */
+/**
+ * Aggregates non-cancelled ordered items for a table using integer paise math.
+ * Computes exact Indian GST split (CGST + SGST), optional discount, voluntary
+ * CCPA service charge, and standard nearest-₹1 invoice rounding.
+ */
 export function computeTableBill(
   orders: KitchenTicket[],
   tableNumber: number,
   applyServiceCharge: boolean = false,
-  serviceChargePercent: number = 5
+  serviceChargePercent: number = 5,
+  discountPaise: number = 0
 ): TableBillSummary {
   const lineMap = new Map<string, BillLineItem>();
   let itemsCount = 0;
@@ -98,19 +107,39 @@ export function computeTableBill(
 
   const items = Array.from(lineMap.values());
   const subtotalPaise = items.reduce((sum, li) => sum + li.lineSubtotalPaise, 0);
-  const gstPaise = items.reduce((sum, li) => sum + li.lineTaxPaise, 0);
+  const rawGstPaise = items.reduce((sum, li) => sum + li.lineTaxPaise, 0);
+
+  const safeDiscountPaise = Math.max(0, Math.min(Math.round(discountPaise), subtotalPaise));
+  const taxablePaise = subtotalPaise - safeDiscountPaise;
+
+  const gstPaise =
+    subtotalPaise > 0 && safeDiscountPaise > 0
+      ? Math.round((rawGstPaise * taxablePaise) / subtotalPaise)
+      : rawGstPaise;
+
+  // Split evenly into CGST + SGST with remainder on SGST (zero 1-paise loss)
+  const cgstPaise = Math.floor(gstPaise / 2);
+  const sgstPaise = gstPaise - cgstPaise;
+
   const serviceChargePaise = applyServiceCharge
-    ? calculateServiceCharge(subtotalPaise, serviceChargePercent)
+    ? calculateServiceCharge(taxablePaise, serviceChargePercent)
     : 0;
-  const totalAmountPaise = subtotalPaise + gstPaise + serviceChargePaise;
+
+  const preRoundPaise = taxablePaise + gstPaise + serviceChargePaise;
+  const roundedPaise = Math.round(preRoundPaise / 100) * 100;
+  const roundOffPaise = roundedPaise - preRoundPaise;
 
   return {
     tableNumber,
     items,
     itemsCount,
     subtotalPaise,
+    discountPaise: safeDiscountPaise,
     gstPaise,
+    cgstPaise,
+    sgstPaise,
     serviceChargePaise,
-    totalAmountPaise,
+    roundOffPaise,
+    totalAmountPaise: roundedPaise,
   };
 }
