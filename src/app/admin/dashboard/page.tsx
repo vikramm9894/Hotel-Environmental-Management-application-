@@ -1,16 +1,66 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { LayoutDashboard, TrendingUp, Users, CheckCircle2, QrCode, ArrowLeft, DollarSign, Wallet, CreditCard, Banknote, Printer, UtensilsCrossed } from "lucide-react";
+import {
+  LayoutDashboard,
+  TrendingUp,
+  Users,
+  CheckCircle2,
+  QrCode,
+  ArrowLeft,
+  Wallet,
+  CreditCard,
+  Banknote,
+  Printer,
+  UtensilsCrossed,
+  Settings,
+  ShieldAlert,
+  Download,
+  BarChart3,
+} from "lucide-react";
 import { MOCK_RESTAURANT } from "@/lib/mockData";
 import { formatRupee } from "@/lib/money";
 import { useRestaurantStore } from "@/store/useRestaurantStore";
 import { StaffAuthBar } from "@/components/auth/StaffAuthBar";
 
+interface ReportPayload {
+  summary: {
+    grossRevenuePaise: number;
+    subtotalPaise: number;
+    taxPaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    serviceChargePaise: number;
+    billCount: number;
+  };
+  paymentSplit: Record<string, number>;
+  topDishes: Array<{ name: string; quantity: number; revenuePaise: number }>;
+  bills: Array<{
+    invoiceNumber: string;
+    tableNumber: number;
+    createdAt: string;
+    subtotalPaise: number;
+    taxPaise: number;
+    serviceChargePaise: number;
+    totalPaise: number;
+    methods: string;
+  }>;
+  auditLogs: Array<{
+    id: string;
+    action: string;
+    details: Record<string, unknown> | null;
+    createdAt: string;
+    staffName: string;
+    staffRole: string;
+  }>;
+}
+
 export default function ManagerDashboardPage() {
-  const [activeTab, setActiveTab] = useState<"OVERVIEW" | "QR_CODES">("OVERVIEW");
+  const [activeTab, setActiveTab] = useState<"OVERVIEW" | "REPORTS" | "AUDIT" | "QR_CODES">("OVERVIEW");
+  const [range, setRange] = useState<"TODAY" | "YESTERDAY" | "WEEK" | "MONTH" | "ALL">("TODAY");
   const [originUrl, setOriginUrl] = useState("http://localhost:3000");
+  const [reportData, setReportData] = useState<ReportPayload | null>(null);
   const { tables, settledBills, initBroadcastSync } = useRestaurantStore();
 
   useEffect(() => {
@@ -21,13 +71,53 @@ export default function ManagerDashboardPage() {
     return () => cleanup();
   }, [initBroadcastSync]);
 
+  const fetchReport = useCallback(async (targetRange: string) => {
+    try {
+      const res = await fetch(`/api/reports?range=${targetRange}`, { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        setReportData(data as ReportPayload);
+      }
+    } catch {
+      // Keep local fallback metrics
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === "REPORTS" || activeTab === "AUDIT") {
+      void fetchReport(range);
+    }
+  }, [activeTab, range, fetchReport]);
+
+  const handleExportCsv = () => {
+    const rows = reportData?.bills || [];
+    const header = ["Invoice", "Table", "Date", "Subtotal (INR)", "GST (INR)", "Service Charge (INR)", "Total (INR)", "Methods"];
+    const lines = rows.map((b) => [
+      b.invoiceNumber,
+      `Table ${b.tableNumber}`,
+      new Date(b.createdAt).toLocaleString("en-IN").replace(/,/g, " "),
+      (b.subtotalPaise / 100).toFixed(2),
+      (b.taxPaise / 100).toFixed(2),
+      (b.serviceChargePaise / 100).toFixed(2),
+      (b.totalPaise / 100).toFixed(2),
+      b.methods,
+    ]);
+    const csv = [header, ...lines].map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `hema-sales-${range.toLowerCase()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Dynamic live metrics
   const grossRevenuePaise = settledBills.reduce((acc, b) => acc + b.totalPaise, 0);
   const billsSettledCount = settledBills.length;
   const activeTablesCount = tables.filter((t) => t.status !== "FREE").length;
   const totalTables = tables.length;
 
-  // Dynamic payment breakdown
   const cashTotal = settledBills.filter((b) => b.paymentMethod === "CASH").reduce((a, b) => a + b.totalPaise, 0);
   const upiTotal = settledBills.filter((b) => b.paymentMethod === "UPI_QR").reduce((a, b) => a + b.totalPaise, 0);
   const cardTotal = settledBills.filter((b) => b.paymentMethod === "CARD" || b.paymentMethod === "ONLINE").reduce((a, b) => a + b.totalPaise, 0);
@@ -38,7 +128,6 @@ export default function ManagerDashboardPage() {
     { method: "CARD", label: "Card / Online", amountPaise: cardTotal, txCount: settledBills.filter((b) => b.paymentMethod === "CARD" || b.paymentMethod === "ONLINE").length, icon: CreditCard, color: "text-blue-500 bg-blue-50" },
   ];
 
-  // Recent transactions table (first 5)
   const recentBills = settledBills.slice(0, 8);
 
   return (
@@ -60,7 +149,7 @@ export default function ManagerDashboardPage() {
               <h1 className="text-lg font-black tracking-tight text-white">
                 {MOCK_RESTAURANT.name} • Manager Console
               </h1>
-              <p className="text-xs text-slate-400">Operations & Sales Overview</p>
+              <p className="text-xs text-slate-400">Operations, GST Reports & Audit Logs</p>
             </div>
           </div>
         </div>
@@ -69,63 +158,70 @@ export default function ManagerDashboardPage() {
         <div className="flex flex-wrap items-center gap-2">
           <StaffAuthBar variant="dark" />
           <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-2xl border border-slate-800">
-            <button
-              onClick={() => setActiveTab("OVERVIEW")}
-              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
-                activeTab === "OVERVIEW"
-                  ? "bg-purple-600 text-white shadow-md shadow-purple-600/20"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              Sales Overview
-            </button>
-            <button
-              onClick={() => setActiveTab("QR_CODES")}
-              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-1.5 ${
-                activeTab === "QR_CODES"
-                  ? "bg-purple-600 text-white shadow-md shadow-purple-600/20"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>QR Quick Preview</span>
-            </button>
+            {[
+              { id: "OVERVIEW", label: "Live Overview" },
+              { id: "REPORTS", label: "GST Reports", icon: BarChart3 },
+              { id: "AUDIT", label: "Audit Logs", icon: ShieldAlert },
+              { id: "QR_CODES", label: "QR Codes", icon: QrCode },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                  className={`px-3 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-1 ${
+                    activeTab === tab.id
+                      ? "bg-purple-600 text-white shadow-md shadow-purple-600/20"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {Icon && <Icon className="w-3.5 h-3.5" />}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <Link
             href="/cashier"
-            className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 hover:text-white text-xs font-extrabold border border-amber-500/30 transition-all flex items-center gap-1.5"
+            className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-extrabold border border-amber-500/30 flex items-center gap-1.5"
           >
             <Banknote className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Cashier Counter</span>
-          </Link>
-
-          <Link
-            href="/admin/tables"
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-purple-300 hover:text-white text-xs font-extrabold border border-purple-500/20 transition-all flex items-center gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Standee Studio</span>
+            <span className="hidden xl:inline">Cashier</span>
           </Link>
 
           <Link
             href="/admin/menu"
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white text-xs font-extrabold border border-amber-500/20 transition-all flex items-center gap-1.5"
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-extrabold border border-amber-500/20 flex items-center gap-1.5"
           >
             <UtensilsCrossed className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Menu Manager</span>
+            <span className="hidden xl:inline">Menu</span>
+          </Link>
+
+          <Link
+            href="/admin/staff"
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 text-xs font-extrabold border border-blue-500/20 flex items-center gap-1.5"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Staff</span>
+          </Link>
+
+          <Link
+            href="/admin/settings"
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs font-extrabold border border-indigo-500/20 flex items-center gap-1.5"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Settings</span>
           </Link>
         </div>
       </header>
 
       {/* Main Content */}
       <main className="p-6 max-w-7xl mx-auto w-full space-y-6 flex-1">
-        {activeTab === "OVERVIEW" ? (
+        {activeTab === "OVERVIEW" && (
           <>
-            {/* Top 3 Metric Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {/* Gross Revenue */}
-              <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+              <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl">
                 <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider mb-2">
                   <span>Paid Gross Revenue</span>
                   <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
@@ -135,11 +231,10 @@ export default function ManagerDashboardPage() {
                 <div className="text-3xl sm:text-4xl font-black text-emerald-400 tracking-tight">
                   {formatRupee(grossRevenuePaise)}
                 </div>
-                <p className="text-xs text-slate-400 mt-2">From verified settled bills today</p>
+                <p className="text-xs text-slate-400 mt-2">From verified settled bills</p>
               </div>
 
-              {/* Bills Settled */}
-              <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+              <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl">
                 <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider mb-2">
                   <span>Bills Settled</span>
                   <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center">
@@ -149,11 +244,10 @@ export default function ManagerDashboardPage() {
                 <div className="text-3xl sm:text-4xl font-black text-white tracking-tight">
                   {billsSettledCount}
                 </div>
-                <p className="text-xs text-slate-400 mt-2">100% transactions completed</p>
+                <p className="text-xs text-slate-400 mt-2">Verified by Cashier/Admin</p>
               </div>
 
-              {/* Active Tables */}
-              <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+              <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl">
                 <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider mb-2">
                   <span>Active Dining Tables</span>
                   <div className="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-400 flex items-center justify-center">
@@ -167,12 +261,10 @@ export default function ManagerDashboardPage() {
               </div>
             </div>
 
-            {/* Payment Settlement Breakdown */}
             <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl space-y-4">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-300">
                 Settlement by Payment Method
               </h2>
-
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {paymentBreakdown.map((pm) => {
                   const Icon = pm.icon;
@@ -199,7 +291,6 @@ export default function ManagerDashboardPage() {
               </div>
             </div>
 
-            {/* Recent Settled Transactions Table */}
             <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-300">
@@ -244,14 +335,133 @@ export default function ManagerDashboardPage() {
               </div>
             </div>
           </>
-        ) : (
-          /* Table QR Generator Tab */
+        )}
+
+        {activeTab === "REPORTS" && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-800/80 border border-slate-700/80 p-4 rounded-2xl">
+              <div className="flex items-center gap-1.5">
+                {(["TODAY", "YESTERDAY", "WEEK", "MONTH", "ALL"] as const).map((r) => (
+                  <button
+                    key={r}
+                    onClick={() => setRange(r)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold ${
+                      range === r
+                        ? "bg-emerald-600 text-white"
+                        : "bg-slate-900 text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={handleExportCsv}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs rounded-xl flex items-center gap-1.5"
+              >
+                <Download className="w-4 h-4" />
+                <span>Export CSV (CA Filing)</span>
+              </button>
+            </div>
+
+            {reportData && (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-slate-800/80 border border-slate-700/80 p-5 rounded-2xl">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">Gross Sales ({range})</span>
+                    <div className="text-2xl font-black text-emerald-400 mt-1">
+                      {formatRupee(reportData.summary.grossRevenuePaise)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-800/80 border border-slate-700/80 p-5 rounded-2xl">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">CGST (2.5%)</span>
+                    <div className="text-2xl font-black text-blue-300 mt-1">
+                      {formatRupee(reportData.summary.cgstPaise)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-800/80 border border-slate-700/80 p-5 rounded-2xl">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">SGST (2.5%)</span>
+                    <div className="text-2xl font-black text-blue-300 mt-1">
+                      {formatRupee(reportData.summary.sgstPaise)}
+                    </div>
+                  </div>
+                  <div className="bg-slate-800/80 border border-slate-700/80 p-5 rounded-2xl">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase">Paid Invoices</span>
+                    <div className="text-2xl font-black text-white mt-1">
+                      {reportData.summary.billCount}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 space-y-3">
+                  <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-300">
+                    Top-Selling Dishes ({range})
+                  </h3>
+                  {reportData.topDishes.length === 0 ? (
+                    <p className="text-xs text-slate-400">No dish sales recorded for this range yet.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-700/50 text-xs">
+                      {reportData.topDishes.map((dish, idx) => (
+                        <div key={dish.name} className="py-2.5 flex items-center justify-between">
+                          <span className="font-bold text-white">
+                            #{idx + 1} {dish.name}
+                          </span>
+                          <div className="flex gap-6">
+                            <span className="text-slate-400">{dish.quantity} sold</span>
+                            <span className="font-mono font-extrabold text-emerald-400 w-24 text-right">
+                              {formatRupee(dish.revenuePaise)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {activeTab === "AUDIT" && (
+          <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 space-y-4">
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400" />
+              Security & Settlement Audit Logs (Last 50)
+            </h2>
+            {!reportData || reportData.auditLogs.length === 0 ? (
+              <p className="text-xs text-slate-400">No audit events recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-700/50 text-xs">
+                {reportData.auditLogs.map((log) => (
+                  <div key={log.id} className="py-3 flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-black text-amber-300 mr-2">{log.action}</span>
+                      <span className="text-slate-300 font-bold">
+                        by {log.staffName} ({log.staffRole})
+                      </span>
+                      {log.details && (
+                        <p className="text-[11px] font-mono text-slate-400 mt-0.5 break-all">
+                          {JSON.stringify(log.details)}
+                        </p>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      {new Date(log.createdAt).toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "QR_CODES" && (
           <div className="bg-slate-800/80 border border-slate-700/80 rounded-3xl p-6 shadow-xl space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-black text-white">Table QR Codes Preview</h2>
                 <p className="text-xs text-slate-400">
-                  Live scannable links for Tables 1 to 10. Use the A6 Print Studio for custom Wi-Fi standees.
+                  Live scannable links for Tables 1 to {tables.length}. Use A6 Print Studio for custom Wi-Fi standees.
                 </p>
               </div>
               <div className="flex items-center gap-2">
