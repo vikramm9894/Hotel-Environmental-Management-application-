@@ -113,7 +113,7 @@ export default function Home() {
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-orange-500/20 text-orange-300 font-medium">Mobile QR</span>
             </div>
             <p className="text-slate-400 text-sm mb-4">
-              Scanned by guests. Interactive digital menu, veg/non-veg tags, synchronized cart, and live order status.
+              Scanned by guests. 100% Pure Veg digital menu, Mirchi Specials, synchronized cart, and live order status.
             </p>
           </div>
           <div className="space-y-2 pt-2 border-t border-slate-700/60">

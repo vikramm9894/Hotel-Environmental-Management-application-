@@ -55,7 +55,6 @@ export default function AdminMenuPage() {
   const [dishCategoryId, setDishCategoryId] = useState(categories[0]?.id || "");
   const [dishPriceRupees, setDishPriceRupees] = useState("");
   const [dishDesc, setDishDesc] = useState("");
-  const [dishIsVeg, setDishIsVeg] = useState(true);
   const [dishBadge, setDishBadge] = useState("");
   const [dishPrepTime, setDishPrepTime] = useState("15");
   const [dishImageUrl, setDishImageUrl] = useState("");
@@ -66,7 +65,6 @@ export default function AdminMenuPage() {
     setDishCategoryId(categories[0]?.id || "");
     setDishPriceRupees("");
     setDishDesc("");
-    setDishIsVeg(true);
     setDishBadge("");
     setDishPrepTime("15");
     setDishImageUrl("");
@@ -79,7 +77,6 @@ export default function AdminMenuPage() {
     setDishCategoryId(item.categoryId);
     setDishPriceRupees(String(Math.round(item.pricePaise / 100)));
     setDishDesc(item.description);
-    setDishIsVeg(item.isVeg);
     setDishBadge(item.badge || "");
     setDishPrepTime(String(item.prepTimeMinutes || 15));
     setDishImageUrl(item.imageUrl || "");
@@ -109,7 +106,7 @@ export default function AdminMenuPage() {
       description: dishDesc.trim() || "Delicious freshly prepared dish.",
       pricePaise,
       taxPercent: 5,
-      isVeg: dishIsVeg,
+      isVeg: true, // Strictly 100% Pure Veg restaurant
       isAvailable: true,
       badge: dishBadge.trim() || undefined,
       prepTimeMinutes: parseInt(dishPrepTime, 10) || 15,
@@ -410,32 +407,10 @@ export default function AdminMenuPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-300">Dietary Type</label>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDishIsVeg(true)}
-                      className={`flex-1 py-2 rounded-xl font-bold flex items-center justify-center gap-1 border transition-all ${
-                        dishIsVeg
-                          ? "bg-emerald-600 border-emerald-500 text-white"
-                          : "bg-slate-800 border-slate-700 text-slate-400"
-                      }`}
-                    >
-                      <FoodVegBadge isVeg={true} />
-                      <span>Veg</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDishIsVeg(false)}
-                      className={`flex-1 py-2 rounded-xl font-bold flex items-center justify-center gap-1 border transition-all ${
-                        !dishIsVeg
-                          ? "bg-rose-600 border-rose-500 text-white"
-                          : "bg-slate-800 border-slate-700 text-slate-400"
-                      }`}
-                    >
-                      <FoodVegBadge isVeg={false} />
-                      <span>Non-Veg</span>
-                    </button>
+                  <label className="font-bold text-slate-300">Kitchen Type</label>
+                  <div className="w-full py-2 px-3 rounded-xl font-bold flex items-center justify-center gap-2 border bg-emerald-600/20 border-emerald-500/40 text-emerald-300">
+                    <FoodVegBadge isVeg={true} />
+                    <span>100% Pure Veg Only</span>
                   </div>
                 </div>
               </div>

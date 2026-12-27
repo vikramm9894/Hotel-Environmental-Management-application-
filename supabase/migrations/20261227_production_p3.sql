@@ -8,6 +8,16 @@ ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS upi_id TEXT DEFAULT 'hema.bistr
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS wifi_ssid TEXT DEFAULT 'HEMA_GUEST';
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS wifi_password TEXT DEFAULT 'welcomehema';
 
+-- Rename seeded demo restaurant to Mirchi Pure Veg (only if still default demo name)
+UPDATE restaurants
+SET name = 'Mirchi Pure Veg',
+    address = 'Pure Veg Family Restaurant'
+WHERE name = 'Spice Garden Bistro';
+
+-- Allow Admin Settings updates during anon/prototype mode (tighten with service_role at public launch)
+DROP POLICY IF EXISTS "Staff Update Restaurants" ON restaurants;
+CREATE POLICY "Staff Update Restaurants" ON restaurants FOR UPDATE USING (TRUE) WITH CHECK (TRUE);
+
 -- Helper RPC to create/update staff with bcrypt-hashed PIN (requires pgcrypto from P1)
 CREATE OR REPLACE FUNCTION rpc_upsert_staff(
     p_name TEXT,

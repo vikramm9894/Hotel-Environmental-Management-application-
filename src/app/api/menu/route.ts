@@ -95,7 +95,7 @@ export async function POST(request: Request) {
         description: description || "",
         price_paise: Math.round(pricePaise),
         tax_percent: Math.round(Number(taxPercent) || 5),
-        is_veg: Boolean(isVeg),
+        is_veg: true, // Strictly 100% Pure Veg restaurant
         is_available: Boolean(isAvailable),
         badge: badge || null,
         prep_time_minutes: Math.round(Number(prepTimeMinutes) || 15),
@@ -139,7 +139,7 @@ export async function PATCH(request: Request) {
     if (updates.description !== undefined) patch.description = updates.description;
     if (updates.pricePaise !== undefined) patch.price_paise = Math.round(Number(updates.pricePaise));
     if (updates.taxPercent !== undefined) patch.tax_percent = Math.round(Number(updates.taxPercent));
-    if (updates.isVeg !== undefined) patch.is_veg = Boolean(updates.isVeg);
+    if (updates.isVeg !== undefined) patch.is_veg = true; // Strictly 100% Pure Veg restaurant
     if (updates.isAvailable !== undefined) patch.is_available = Boolean(updates.isAvailable);
     if (updates.badge !== undefined) patch.badge = updates.badge || null;
     if (updates.prepTimeMinutes !== undefined) {

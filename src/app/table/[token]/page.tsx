@@ -41,7 +41,7 @@ export default function CustomerMenuPage() {
   );
 
   const [activeCategory, setActiveCategory] = useState<string>("all");
-  const [vegFilter, setVegFilter] = useState<"ALL" | "VEG" | "NON_VEG">("ALL");
+  const [quickTag, setQuickTag] = useState<"ALL" | "Mirchi Special" | "Jain" | "Bestseller" | "Fasting">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCallWaiterOpen, setIsCallWaiterOpen] = useState(false);
@@ -49,16 +49,15 @@ export default function CustomerMenuPage() {
   const itemCount = cartItems.reduce((acc, ci) => acc + ci.quantity, 0);
   const totalPaise = cartItems.reduce((acc, ci) => acc + ci.item.pricePaise * ci.quantity, 0);
 
-  // Filtered Menu Items (synced live with Admin Menu Manager)
+  // Filtered Menu Items (100% Pure Veg catalog synced live with Admin Menu Manager)
   const filteredItems = useMemo(() => {
     return menuItems.filter((item) => {
       // Category filter
       if (activeCategory !== "all" && item.categoryId !== activeCategory) {
         return false;
       }
-      // Veg/Non-Veg filter
-      if (vegFilter === "VEG" && !item.isVeg) return false;
-      if (vegFilter === "NON_VEG" && item.isVeg) return false;
+      // Pure Veg quick tag filter
+      if (quickTag !== "ALL" && item.badge !== quickTag) return false;
       // Search query
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -68,7 +67,7 @@ export default function CustomerMenuPage() {
       }
       return true;
     });
-  }, [menuItems, activeCategory, vegFilter, searchQuery]);
+  }, [menuItems, activeCategory, quickTag, searchQuery]);
 
   return (
     <div className="min-h-screen bg-slate-50 pb-28">
@@ -135,40 +134,25 @@ export default function CustomerMenuPage() {
           </div>
         </div>
 
-        {/* Veg / Non-Veg Quick Filter Pills */}
+        {/* 100% Pure Veg Badge & Quick Filter Pills */}
         <div className="max-w-md mx-auto px-4 pb-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => setVegFilter("ALL")}
-            className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 ${
-              vegFilter === "ALL"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            }`}
-          >
-            All Items
-          </button>
-          <button
-            onClick={() => setVegFilter(vegFilter === "VEG" ? "ALL" : "VEG")}
-            className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 border ${
-              vegFilter === "VEG"
-                ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
-                : "bg-white border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-            Pure Veg
-          </button>
-          <button
-            onClick={() => setVegFilter(vegFilter === "NON_VEG" ? "ALL" : "NON_VEG")}
-            className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 border ${
-              vegFilter === "NON_VEG"
-                ? "bg-rose-600 border-rose-600 text-white shadow-sm"
-                : "bg-white border-rose-300 text-rose-700 hover:bg-rose-50"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
-            Non-Veg
-          </button>
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-black shrink-0 flex items-center gap-1.5 bg-emerald-50 border border-emerald-300 text-emerald-800">
+            <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block" />
+            100% Pure Veg
+          </span>
+          {(["ALL", "Mirchi Special", "Bestseller", "Jain", "Fasting"] as const).map((tag) => (
+            <button
+              key={tag}
+              onClick={() => setQuickTag(tag === quickTag && tag !== "ALL" ? "ALL" : tag)}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 ${
+                quickTag === tag
+                  ? "bg-slate-900 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {tag === "ALL" ? "All Items" : tag}
+            </button>
+          ))}
         </div>
 
         {/* Category Horizontal Scrolling Tabs */}

@@ -152,9 +152,9 @@ function createInitialOrders(): KitchenTicket[] {
       items: [
         {
           id: "it-1",
-          name: "Butter Chicken",
+          name: "Paneer Butter Masala",
           quantity: 1,
-          pricePaise: 34000,
+          pricePaise: 18500,
           taxPercent: 5,
           status: "COOKING",
           notes: "Extra spicy",
@@ -178,17 +178,17 @@ function createInitialOrders(): KitchenTicket[] {
       items: [
         {
           id: "it-3",
-          name: "Paneer Tikka",
+          name: "Paneer Tikka Dry",
           quantity: 1,
-          pricePaise: 24000,
+          pricePaise: 18500,
           taxPercent: 5,
           status: "READY",
         },
         {
           id: "it-4",
-          name: "Chicken Hakka Noodles",
+          name: "Veg. Hakka Noodles",
           quantity: 1,
-          pricePaise: 25000,
+          pricePaise: 15500,
           taxPercent: 5,
           status: "COOKING",
         },
@@ -203,17 +203,17 @@ function createInitialOrders(): KitchenTicket[] {
       items: [
         {
           id: "it-5",
-          name: "Chili Paneer Gravy",
+          name: "Paneer Chilly Gravy",
           quantity: 1,
-          pricePaise: 23000,
+          pricePaise: 19000,
           taxPercent: 5,
           status: "READY",
         },
         {
           id: "it-6",
-          name: "Garlic Naan",
+          name: "Butter Garlic Naan",
           quantity: 2,
-          pricePaise: 5000,
+          pricePaise: 7000,
           taxPercent: 5,
           status: "READY",
         },

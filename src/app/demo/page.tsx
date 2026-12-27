@@ -43,11 +43,11 @@ export default function SplitScreenDemoPage() {
     const orderToken = placeOrder(2, [
       {
         item: {
-          id: "item-1",
-          categoryId: "cat-starters",
-          name: "Paneer Tikka",
-          description: "Tandoori charred paneer",
-          pricePaise: 24000,
+          id: "item-paneer-tikka-dry",
+          categoryId: "cat-indian-starters",
+          name: "Paneer Tikka Dry",
+          description: "100% Pure Veg tandoori paneer",
+          pricePaise: 18500,
           taxPercent: 5,
           isVeg: true,
           isAvailable: true,
@@ -56,8 +56,8 @@ export default function SplitScreenDemoPage() {
       },
       {
         item: {
-          id: "item-8",
-          categoryId: "cat-breads",
+          id: "item-butter-naan",
+          categoryId: "cat-tandoori",
           name: "Butter Naan",
           description: "Fluffy buttery naan",
           pricePaise: 4000,
@@ -88,8 +88,8 @@ export default function SplitScreenDemoPage() {
     // Step 4: Digital Bill Paid & Table Cleared
     setTimeout(() => {
       setSimStep("Step 4/4: Customer settles bill via UPI • Manager revenue updated!");
-      // 1x Paneer Tikka (24000) + 2x Butter Naan (8000) = 32000 + 5% GST = 33600 paise (₹336.00)
-      settleBill(2, "UPI_QR", 33600, 3);
+      // 1x Paneer Tikka Dry (18500) + 2x Butter Naan (8000) = 26500 + 5% GST (1325) = 27825 -> rounded ₹278.00 (27800 paise)
+      settleBill(2, "UPI_QR", 27800, 3);
       setIsRunningSim(false);
       soundPlayer.playChime();
     }, 8200);
@@ -192,8 +192,8 @@ export default function SplitScreenDemoPage() {
                 <span className="text-slate-500">Table 2</span>
               </div>
               <div className="p-2.5 bg-slate-900 rounded-xl text-xs flex justify-between items-center">
-                <span>1x Paneer Tikka (₹240) + 2x Butter Naan (₹80)</span>
-                <span className="font-extrabold text-orange-400">₹320.00</span>
+                <span>1x Paneer Tikka Dry (₹185) + 2x Butter Naan (₹80)</span>
+                <span className="font-extrabold text-orange-400">₹265.00</span>
               </div>
             </div>
 
@@ -203,11 +203,11 @@ export default function SplitScreenDemoPage() {
                   placeOrder(2, [
                     {
                       item: {
-                        id: "item-1",
-                        categoryId: "cat-starters",
-                        name: "Paneer Tikka",
-                        description: "Tandoori paneer",
-                        pricePaise: 24000,
+                        id: "item-paneer-tikka-dry",
+                        categoryId: "cat-indian-starters",
+                        name: "Paneer Tikka Dry",
+                        description: "100% Pure Veg tandoori paneer",
+                        pricePaise: 18500,
                         taxPercent: 5,
                         isVeg: true,
                         isAvailable: true,
@@ -216,8 +216,8 @@ export default function SplitScreenDemoPage() {
                     },
                     {
                       item: {
-                        id: "item-8",
-                        categoryId: "cat-breads",
+                        id: "item-butter-naan",
+                        categoryId: "cat-tandoori",
                         name: "Butter Naan",
                         description: "Naan",
                         pricePaise: 4000,
@@ -235,7 +235,7 @@ export default function SplitScreenDemoPage() {
               </button>
 
               <button
-                onClick={() => settleBill(2, "UPI_QR", 33600, 3)}
+                onClick={() => settleBill(2, "UPI_QR", 27800, 3)}
                 className="w-full py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 text-xs font-bold rounded-xl transition-all"
               >
                 💳 Tap: Pay Table 2 Bill via UPI
